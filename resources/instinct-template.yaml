@@ -25,7 +25,7 @@ tags:                               # categorization for retrieval
 # --- Optional fields ---
 source: "session"                   # how created: session | manual | retrospective
 scope: "global"                     # global (default — may omit) | project:<slug> for notes bound to
-                                    # one project's tooling/constitution (e.g., project:causal-inference-wiki).
+                                    # one project's tooling/constitution (e.g., project:my-web-app).
                                     # Metadata only: storage stays the single canonical dir above;
                                     # Retrospective MAY deprioritize out-of-scope notes in a non-matching project.
 related_skills: []                  # links to existing skills if partially overlapping
