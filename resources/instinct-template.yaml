@@ -30,4 +30,15 @@ scope: "global"                     # global (default — may omit) | project:<s
                                     # Retrospective MAY deprioritize out-of-scope notes in a non-matching project.
 related_skills: []                  # links to existing skills if partially overlapping
 counter_examples: []                # observations contradicting this pattern (triggers -0.20)
-promotion_declined: []              # ISO 8601 dates when user declined promotion; >= 2 entries → auto-skip
+promotion_declined: []              # entries are OBJECTS carrying at least `date:` (ISO 8601), commonly
+                                    # also offer/response context; >= 2 entries from distinct sessions → auto-skip
+promotion_offered: []               # ISO 8601 date strings, appended each time an automatic Tier-3 offer
+                                    # is surfaced; latest date gates the 14-day cooldown
+                                    # (see tentative-knowledge.md § Offer Cadence)
+# --- Set on promotion (v4.2.0 retirement — see tentative-knowledge.md § Promotion Steps 6) ---
+# A non-empty promoted_to RETIRES the note in place: excluded from eligibility and offers,
+# exempt from expiry; the file stays for dedup + provenance. Pointer forms vary (skill name,
+# memory-file path, path#anchor) — only non-emptiness is tested.
+# promoted_to: "skill-or-memory-target"
+# promoted_on: "2026-04-04"         # ISO 8601 date of promotion
+# status: promoted                  # optional, additive marker

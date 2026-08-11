@@ -2,7 +2,7 @@
 name: claudeception (自动skills提取)
 description: Claudeception is a continuous learning system that extracts reusable knowledge from work sessions. Triggers on /claudeception command, "save this as a skill", "what did we learn?", or after tasks involving non-obvious debugging, workarounds, or trial-and-error discovery. Creates new Claude Code skills when valuable, reusable knowledge is identified. Also captures tentative instinct notes for emerging patterns not yet ready for full skill extraction — lightweight YAML notes with confidence scoring in memory/tentative/. (中文 - 将工作中发现的调试技巧和解决方案自动保存为可复用的 skill，同时以试探性 YAML 笔记捕获尚未成熟的 pattern)
 author: Claude Code
-version: 4.1.1
+version: 4.2.0
 allowed-tools:
   - Read
   - Write
@@ -253,7 +253,7 @@ When `/claudeception` is invoked at the end of a session:
 1. **Review the Session**: Analyze the conversation history for extractable knowledge
 2. **Scan Tentative Notes**: Check the canonical directory `~/.claude/skills/claudeception/memory/tentative/*.yaml` (skill-relative — see § Tentative Knowledge Management → Canonical location) for:
    - Existing notes that match observations from this session (update confidence)
-   - Notes meeting promotion threshold (confidence >= 0.7, observations >= 2 from distinct sessions)
+   - Notes meeting promotion threshold (confidence >= 0.8, observations >= 2 from distinct sessions or dates) — excluding retired notes (`promoted_to` non-empty) and, for automatic offers, notes inside the 14-day offer cooldown (see § Promotion)
    - Notes declined for promotion twice in separate sessions (skip auto-suggest; see `resources/tentative-knowledge.md` § Promotion Declined Twice)
    - Stale notes past expiry thresholds (flag for cleanup; promotion takes precedence over stale)
    - Notes carrying `scope: project:<slug>` whose slug does not match the current working-directory project: deprioritize (rank after in-scope/global notes; skip unless explicitly requested) — their triggers are project-bound and unlikely to match out-of-project work
@@ -318,7 +318,7 @@ Before finalizing a skill, verify:
 - **Template compliance erosion**: Quality gates are a checklist but not programmatically enforced. Under context pressure or time constraints, extractions may skip required sections (Design Rules, Failure Modes), producing structurally incomplete skills. *Mitigation*: Verify all required sections exist before writing the file; treat a missing section as a blocking error, not a warning.
 - **Web research false authority**: Pre-creation web search may return outdated or incorrect information that gets codified as authoritative skill content, especially for rapidly evolving tools and frameworks. *Mitigation*: Note research date in the skill; cross-reference multiple sources; flag web-sourced claims with "verify before relying."
 - **Sensitive information leakage**: Automated extraction during debugging sessions involving auth tokens, API keys, or internal endpoints can inadvertently capture sensitive data into skill files stored in version-controlled directories. *Mitigation*: Scan extracted content for credential patterns (API keys, tokens, passwords) before writing; never include actual secret values in examples.
-- **Tentative knowledge confidence inflation**: Repeated observations in the same context accumulate +0.15 confidence each, potentially pushing a note past the 0.7 promotion threshold without genuine cross-context validation. The "distinct sessions" guard in the promotion rule (>=2 observations from >=2 distinct sessions) can be circumvented if session boundaries are ambiguous or if a single problem recurs across nominally different sessions without truly different contexts. *Mitigation*: Weigh cross-context observations (+0.20) more heavily in promotion decisions; during Retrospective Mode promotion review, verify that the distinct sessions involved genuinely different problem contexts, not just different calendar dates for the same task.
+- **Tentative knowledge confidence inflation**: Repeated observations in the same context accumulate +0.15 confidence each, potentially pushing a note past the 0.8 promotion threshold without genuine cross-context validation. The "distinct sessions" guard in the promotion rule (>=2 observations from >=2 distinct sessions or dates) can be circumvented if session boundaries are ambiguous or if a single problem recurs across nominally different sessions without truly different contexts. *Mitigation*: Weigh cross-context observations (+0.20) more heavily in promotion decisions; during Retrospective Mode promotion review, verify that the distinct sessions involved genuinely different problem contexts, not just different calendar dates for the same task.
 - **Update-vs-create misclassification**: Even when Step 1 search correctly identifies related existing skills, the decision table (create new / update existing / add variant / mark deprecated) relies on subjective judgment about "same trigger, different root cause" vs "partial overlap." Incorrect classification produces either fragmented duplicate skills that confuse semantic matching, or inappropriate merging that dilutes the specificity of the original skill. *Mitigation*: When the decision is ambiguous between "create new" and "update existing," default to updating with a new Variant subsection (reversible); require explicit justification in the skill's Notes section when creating a new skill in a domain where related skills already exist.
 - **Under-extraction from trigger bypass**: The Self-Check prompts and Automatic Trigger Conditions are soft heuristics with no enforcement mechanism. Under context pressure, rapid task switching, or when the agent is focused on delivering user-facing results, the self-check is silently skipped, causing valuable extractable knowledge to be lost. This is the inverse of over-extraction dilution. *Mitigation*: Retrospective Mode (/claudeception at session end) serves as a catch-all safety net; encourage users to invoke it at the end of substantive debugging or investigation sessions.
 - **Tool unavailability silent degradation**: Steps assume all allowed-tools are available. If WebSearch/WebFetch are denied or unavailable, Step 3 (Research) fails silently; if Write fails on `memory/tentative/`, Step 2.5 tentative notes cannot be persisted. *Mitigation*: If WebSearch/WebFetch unavailable, skip Step 3 and note "web research skipped — verify post-2025 accuracy manually" in the skill's Notes section. If Write fails for tentative notes, report the note content to the user for manual saving instead of silently dropping it.
@@ -368,12 +368,37 @@ Confidence is clamped to [0.1, 0.95] after each adjustment.
 
 ### Promotion
 
-A tentative note is eligible for promotion when **both** conditions are met:
-- `confidence >= 0.7`
+A tentative note is eligible for promotion when **all three** conditions are met:
+- `confidence >= 0.8`
 - `observations >= 2` from **>= 2 distinct sessions or dates**
+- the note is **not retired**: `promoted_to` is empty or absent (see § Retirement below)
+
+Scan scope is the non-recursive glob `memory/tentative/*.yaml`; the `_trash/` subdirectory is
+never scanned (see § Retirement).
 
 During Retrospective Mode, eligible notes are presented for user confirmation. If confirmed,
-the note's content pre-fills Steps 3-6 to create a full skill; the YAML file is then deleted.
+the note's content pre-fills Steps 3-6 to create a full skill; the note is then retired in
+place (§ Retirement) — **not** deleted.
+
+Automatic Tier-3 offers (outside Retrospective Mode) additionally follow a cooldown cadence —
+canonical in `resources/tentative-knowledge.md` § Offer Cadence: at most one offer per session
+(highest confidence first), re-offered no sooner than 14 days after the last offer (the
+`promotion_offered` date list), and never after 2 declines from distinct sessions.
+
+### Retirement (v4.2.0)
+
+A promoted note is **retired in place**: it stays in `memory/tentative/` with `promoted_to`
+(required — a free-form pointer to the knowledge's durable home: skill name, memory-file path,
+or path#anchor; only non-emptiness is tested) plus optional `promoted_on` and `status: promoted`.
+Retired notes are excluded from promotion eligibility and from Tier-3 offers, and are **exempt
+from all expiry rules** — the note is provenance; the knowledge's home is the promoted artifact.
+Keeping the file preserves dedup-by-filename: a recurrence of the pattern updates the retired
+note (append the observation and emit a one-line notice that the promoted artifact may need
+updating) instead of re-creating the note at confidence 0.4 — it never re-opens a promotion
+offer. Pre-v4.2.0 promotions variously deleted the note or archived it under
+`memory/tentative/_trash/` (some with a `.promoted-<date>` filename suffix); those archives stay
+where they are — external provenance pointers reference the `_trash/` paths — and the resulting
+dedup gap for those patterns is accepted (see `resources/tentative-knowledge.md` § Eligibility).
 
 ### Expiry
 
@@ -382,6 +407,8 @@ the note's content pre-fills Steps 3-6 to create a full skill; the YAML file is 
 | 90 days since `last_seen`, no new observation | Mark stale; prompt for cleanup |
 | 180 days since `last_seen` | Auto-delete |
 | `confidence < 0.3` AND 60 days since `last_seen` | Early delete |
+
+Retired notes (`promoted_to` non-empty — § Retirement) are **exempt from all three rules**.
 
 If a note simultaneously meets promotion thresholds and stale criteria, **promotion takes precedence**.
 
