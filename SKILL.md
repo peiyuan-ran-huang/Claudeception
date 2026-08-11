@@ -383,13 +383,18 @@ place (§ Retirement) — **not** deleted.
 Automatic Tier-3 offers (outside Retrospective Mode) additionally follow a cooldown cadence —
 canonical in `resources/tentative-knowledge.md` § Offer Cadence: at most one offer per session
 (highest confidence first), re-offered no sooner than 14 days after the last offer (the
-`promotion_offered` date list), and never after 2 declines from distinct sessions.
+`promotion_offered` date list), and never after 2 declines from distinct sessions. Any surfaced
+offer appends its date — a Retrospective presentation included — while the cooldown gates only
+the automatic path (an explicit Retrospective still shows in-cooldown notes — it bypasses only
+the cooldown, never the two-decline suppression of `resources/tentative-knowledge.md`
+§ Promotion Declined Twice).
 
 ### Retirement (v4.2.0)
 
 A promoted note is **retired in place**: it stays in `memory/tentative/` with `promoted_to`
 (required — a free-form pointer to the knowledge's durable home: skill name, memory-file path,
-or path#anchor; only non-emptiness is tested) plus optional `promoted_on` and `status: promoted`.
+or path#anchor; tested as a string with non-whitespace content after trimming — absent, null,
+empty, or whitespace-only values are NOT retirement) plus optional `promoted_on` and `status: promoted`.
 Retired notes are excluded from promotion eligibility and from Tier-3 offers, and are **exempt
 from all expiry rules** — the note is provenance; the knowledge's home is the promoted artifact.
 Keeping the file preserves dedup-by-filename: a recurrence of the pattern updates the retired
@@ -405,8 +410,8 @@ dedup gap for those patterns is accepted (see `resources/tentative-knowledge.md`
 | Condition | Action |
 |-----------|--------|
 | 90 days since `last_seen`, no new observation | Mark stale; prompt for cleanup |
-| 180 days since `last_seen` | Auto-delete |
-| `confidence < 0.3` AND 60 days since `last_seen` | Early delete |
+| 180 days since `last_seen` | Move to `memory/tentative/_trash/` with an `.expired-<date>` filename suffix (reversible — never a hard delete) |
+| `confidence < 0.3` AND 60 days since `last_seen` | Early move to `_trash/` (same reversible form) |
 
 Retired notes (`promoted_to` non-empty — § Retirement) are **exempt from all three rules**.
 

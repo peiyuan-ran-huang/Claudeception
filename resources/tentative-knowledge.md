@@ -66,9 +66,13 @@ note from being promoted via confirmation alone (the "fast-track loophole").
 
 ### Promotion Steps (during Retrospective Mode)
 
-1. Scan `memory/tentative/*.yaml` (non-recursive; never `_trash/`) for eligible notes
+1. Scan `memory/tentative/*.yaml` (non-recursive; never `_trash/`) for eligible notes not
+   suppressed by two declines (§ Promotion Declined Twice)
 2. Display each candidate: name, trigger, action, confidence, observation count
 3. Ask user: "This pattern has been observed N times (confidence C). Promote to full skill?"
+   — a Retrospective presentation counts as a surfaced offer: append today's ISO date to the
+   note's `promotion_offered` (§ Offer Cadence), so a skip here quiets the automatic path
+   for the same 14 days
 4. **If confirmed**: run Extraction Process Steps 3-6, pre-filling from the note:
    - `trigger` → Context / Trigger Conditions section
    - `action` → Solution section (starting point)
@@ -78,8 +82,12 @@ note from being promoted via confirmation alone (the "fast-track loophole").
    YAML file — entries are **objects carrying at least `date:`** (ISO 8601), commonly also the
    offer/response context (see § Promotion Declined Twice)
 6. **After successful promotion: retire the note in place.** Set `promoted_to` (required — a
-   free-form pointer to the durable home: skill name, memory-file path, or path#anchor; only
-   non-emptiness is tested), `promoted_on` (ISO date), and optionally `status: promoted`. Do
+   free-form pointer to the durable home: skill name, memory-file path, or path#anchor; tested
+   as a string with non-whitespace content after trimming), `promoted_on` (ISO date), and
+   optionally `status: promoted`. Write `promoted_to` only after verifying the durable artifact
+   actually landed (the file exists / the pointer resolves — a retired note pointing at nothing
+   suppresses the pattern permanently); if a promotion half-completes, leave the note un-retired
+   and report the partial state. Do
    **not** delete or move the file — pre-v4.2.0 practice deleted it or moved it to `_trash/`,
    which broke dedup-by-filename (a recurrence re-created the pattern at 0.4). A retired note
    is excluded from eligibility and offers, and exempt from expiry (§ Expiry Rules).
@@ -91,23 +99,48 @@ Applies to automatic promotion offers raised outside an explicit `/claudeception
 ALL of the following hold:
 
 1. it is eligible (bar + observations + un-retired, above), AND
-2. `len(promotion_declined) < 2` counted over entries from distinct sessions (absent field = 0), AND
+2. `len(promotion_declined) < 2` counted over entries from distinct sessions (absent field = 0;
+   § Promotion Declined Twice defines the count, including the legacy no-`session:` fallback), AND
 3. it has never been offered, OR the latest date in `promotion_offered` is >= 14 days ago.
+   Entries must parse as ISO `YYYY-MM-DD`; an unparseable entry is ignored and reported once; a
+   future-dated entry is treated as today's date (a bounded 14-day cooldown, never an indefinite
+   suppression).
 
-At most **one** offer per session — when several notes qualify, offer the highest-confidence
-one. On each offer actually surfaced, append today's ISO date to `promotion_offered` (a plain
-date list; create the field if absent). Response mapping: **晋升 (promote)** → run the Promotion
-Steps; **跳过 (skip)** → snooze — nothing else is recorded, and the note is re-offered no sooner
+At most **one** offer per session (context-tracked, best-effort across `/compact` — the
+disk-persisted cooldown is the hard gate) — when several notes qualify, offer the
+highest-confidence one. On each offer actually surfaced — automatic, or a Retrospective
+presentation (step 3) — append today's ISO date to `promotion_offered` (a plain date list;
+create the field if absent). The cooldown itself gates only automatic offers: an explicit
+Retrospective still presents in-cooldown notes (the user asked) — but it bypasses **only** the
+cooldown, never the two-decline suppression (§ Promotion Declined Twice). Response mapping:
+**晋升 (promote)** → proceed directly to Promotion Steps step 4 for the note just offered (the
+surfaced offer is already recorded — do not re-scan, re-ask, or append a second date); **跳过
+(skip)** → snooze — nothing else is recorded, and the note is re-offered no sooner
 than 14 days later; **拒绝 (decline)** → append a `promotion_declined` object entry. A context
 that suppresses offers (`/auto-run`, `/checkpoint`) emits no offer and therefore appends no
 date — the next interactive session offers naturally. **No scheduled tasks**: the dates are
 evaluated lazily at the per-session Tier-3 moment; nothing runs on a timer.
 
+**Entry point — what "the per-session Tier-3 moment" is**: not an independent scan. The
+evaluation runs when the note store is already open — a positive Tier-2 recording, an explicit
+`/claudeception` or `/learn` invocation, or a command that embeds the check (e.g. `/work`). A
+session whose every Tier-1 self-check is negative reads no YAML and surfaces no offer (Tier 1's
+no-tool-call guarantee governs); the candidate waits for the next such moment. This is
+deliberate — lazy evaluation at zero standing cost — and yes, a positive Tier-1 about one
+pattern may surface an offer for a *different*, higher-confidence note: the store is open and
+the cadence picks the best candidate. The eligibility scan extracts fields (confidence,
+observation dates, retirement, cadence lists) via targeted greps over the YAML files — never by
+loading every note body into context; a note's full body is read only once selected.
+
 ### Promotion Declined Twice
 
 If the same note's `promotion_declined` list contains >= 2 entries from distinct sessions,
 stop suggesting it automatically — during Retrospective Mode scans **and** automatic Tier-3
-offers alike. Entries are objects carrying at least `date:` (ISO 8601). The note remains in
+offers alike. Entries are objects carrying at least `date:` (ISO 8601); new entries SHOULD also
+carry `session:` (a stable session identifier) when determinable. **Distinct-session counting**:
+entries with `session:` count by unique session values; legacy entries without it count by
+unique dates (same-date entries lacking session evidence count as one — conservative in the
+keep-offering direction). The note remains in
 `memory/tentative/` and can still be manually promoted if the user explicitly requests it
 (e.g., "promote [note-name] to skill"), which bypasses the auto-skip filter.
 
@@ -124,8 +157,8 @@ Retired notes sit outside both sides of this rule — they are exempt from expir
 | Condition | Action | Rationale |
 |-----------|--------|-----------|
 | 90 days since `last_seen`, no new observation | Mark stale; prompt user for cleanup | Knowledge may be outdated |
-| 180 days since `last_seen` | Auto-delete the YAML file | Definitely stale; reduce clutter |
-| `confidence < 0.3` AND 60 days since `last_seen` | Early delete | Low confidence + idle = noise |
+| 180 days since `last_seen` | Move to `memory/tentative/_trash/` with an `.expired-<date>` filename suffix — reversible, never a hard delete (File Safety: no permanent deletion without user approval) | Definitely stale; reduce clutter |
+| `confidence < 0.3` AND 60 days since `last_seen` | Early move to `_trash/` (same reversible form) | Low confidence + idle = noise |
 | Note is retired (`promoted_to` non-empty) | **Exempt from all expiry rules** | The note is provenance; the knowledge's home is the promoted artifact |
 
 "Days since last_seen" is calculated from `last_seen` field in the YAML, not from file modification time.
@@ -152,17 +185,24 @@ Tentative notes use `{name}.yaml` as filename (e.g., `memory/tentative/git-rebas
   merge into one: combine observations lists, average confidences, keep the more descriptive trigger.
 - **Namespace collision**: If two different patterns naturally produce the same kebab-case name,
   append a numeric suffix (e.g., `pattern-name-2.yaml`).
+- **Unreadable state**: a note whose YAML cannot be read or parsed is excluded from eligibility,
+  offers, and expiry, and is never mutated; report the blocked file once. Fail closed — never
+  reconstruct a note's state from memory.
+- **Concurrent sessions**: note writes follow the standing concurrent-session discipline
+  (fresh-read immediately before writing; verify the written state after). Racing sessions may
+  produce duplicate same-day offers — a bounded, accepted degradation, self-correcting at the
+  next read; no locking protocol is introduced.
 
-## v4.1.0 Placeholder: Cross-Project Aggregation
+## Deferred: Cross-Project Aggregation (originally planned for v4.1.0; unscheduled)
 
-**Not yet implemented.** Planned feature: when the same pattern is observed across 2+ distinct
+**Not implemented.** Proposed feature: when the same pattern is observed across 2+ distinct
 project contexts (detected via `scope:` / per-observation session-context metadata within the
 single canonical dir) with average confidence >= 0.8, suggest global promotion to a
-user-level skill (installed in `~/.claude/skills/`). Design details pending v4.1.0 development.
+user-level skill (installed in `~/.claude/skills/`). Design details deferred (no target version).
 (NB: v4.2.0 raised the base promotion bar to 0.8, so this aggregate criterion no longer exceeds
 the base bar — re-derive the aggregation threshold when implementing.)
 
 > **v4.x note**: with single skill-relative storage (see SKILL.md § Canonical location),
 > cross-project recurrence now accumulates as multiple observations *within one note* (each tagged
 > by session/context) rather than as separate per-project files — subsuming most of the original
-> aggregation need. The detection mechanism here will be revised when v4.1.0 is implemented.
+> aggregation need. The detection mechanism here will be revised if this feature is ever implemented.

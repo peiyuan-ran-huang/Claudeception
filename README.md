@@ -121,7 +121,7 @@ Not all patterns are ready for full skill extraction. When a discovery meets som
 
 - **Confidence scoring**: starts at 0.4, increases with repeated observations (+0.15 same context, +0.20 different context) and user confirmation (+0.30), decreases with counter-examples (−0.20)
 - **Automatic promotion**: when confidence reaches 0.8 with 2+ observations from distinct sessions or dates, the note is suggested for promotion to a full skill (re-offered at most every 14 days; on promotion the note is retired in place with a `promoted_to` marker, not deleted)
-- **Expiry**: notes that go 180 days without new observations are auto-deleted; low-confidence notes expire sooner; retired notes are exempt
+- **Expiry**: notes that go 180 days without new observations are moved to `memory/tentative/_trash/` (reversible — never hard-deleted); low-confidence notes expire sooner; retired notes are exempt
 
 See `resources/instinct-template.yaml` for the YAML schema and `resources/tentative-knowledge.md` for detailed rules.
 
