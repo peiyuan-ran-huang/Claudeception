@@ -64,39 +64,7 @@ npx prisma generate --accelerate
 
 ### Step 2: Configure Prisma Connection Limits
 
-In your `schema.prisma`:
-
-```prisma
-datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
-  // Limit connections per Prisma instance
-  relationMode = "prisma"
-}
-```
-
-In your connection URL or Prisma client:
-
-```typescript
-// lib/prisma.ts
-import { PrismaClient } from '@prisma/client'
-
-const globalForPrisma = global as unknown as { prisma: PrismaClient }
-
-export const prisma = globalForPrisma.prisma || new PrismaClient({
-  datasources: {
-    db: {
-      url: process.env.DATABASE_URL + '?connection_limit=1'
-    }
-  }
-})
-
-if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = prisma
-```
-
-### Step 3: Singleton Pattern (Development)
-
-Prevent hot-reload from creating new clients:
+Limit connections per serverless instance via your Prisma client configuration:
 
 ```typescript
 // lib/prisma.ts
@@ -106,10 +74,28 @@ const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined
 }
 
-export const prisma = globalForPrisma.prisma ?? new PrismaClient()
+const dbUrl = new URL(process.env.DATABASE_URL!)
+dbUrl.searchParams.set('connection_limit', '1')
+
+export const prisma = globalForPrisma.prisma ?? new PrismaClient({
+  datasources: {
+    db: {
+      url: dbUrl.toString()
+    }
+  }
+})
 
 if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = prisma
 ```
+
+### Step 3: Singleton Pattern (Development)
+
+The code above uses the global singleton pattern (`globalForPrisma`) to prevent
+hot-reload from creating new Prisma clients in development. Each time your dev
+server restarts a module, it would normally create a fresh `PrismaClient`; the
+singleton caches it on `globalThis` to avoid this. In production serverless, each
+function instance is isolated, so the singleton has no effect—but it doesn't
+hurt either.
 
 ### Step 4: URL Parameters
 

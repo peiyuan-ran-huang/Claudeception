@@ -1,6 +1,8 @@
 # TEMPLATE — do not place in memory/tentative/
 # Tentative Knowledge Note Template for Claudeception v4.0.0
-# Storage: ~/.claude/projects/<project>/memory/tentative/<name>.yaml
+# Storage (canonical, v4.x): ~/.claude/skills/claudeception/memory/tentative/<name>.yaml
+#   ONE skill-relative directory for ALL notes, project-independent (NOT project-relative) —
+#   so every session's Retrospective scan sees the full set regardless of working directory.
 # Created by claudeception when knowledge doesn't yet meet all 4 Quality Criteria
 
 name: example-pattern-name          # kebab-case, descriptive; used as filename
@@ -22,6 +24,10 @@ tags:                               # categorization for retrieval
 
 # --- Optional fields ---
 source: "session"                   # how created: session | manual | retrospective
+scope: "global"                     # global (default — may omit) | project:<slug> for notes bound to
+                                    # one project's tooling/constitution (e.g., project:causal-inference-wiki).
+                                    # Metadata only: storage stays the single canonical dir above;
+                                    # Retrospective MAY deprioritize out-of-scope notes in a non-matching project.
 related_skills: []                  # links to existing skills if partially overlapping
 counter_examples: []                # observations contradicting this pattern (triggers -0.20)
 promotion_declined: []              # ISO 8601 dates when user declined promotion; >= 2 entries → auto-skip

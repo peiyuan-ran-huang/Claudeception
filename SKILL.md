@@ -2,7 +2,7 @@
 name: claudeception (自动skills提取)
 description: Claudeception is a continuous learning system that extracts reusable knowledge from work sessions. Triggers on /claudeception command, "save this as a skill", "what did we learn?", or after tasks involving non-obvious debugging, workarounds, or trial-and-error discovery. Creates new Claude Code skills when valuable, reusable knowledge is identified. Also captures tentative instinct notes for emerging patterns not yet ready for full skill extraction — lightweight YAML notes with confidence scoring in memory/tentative/. (中文 - 将工作中发现的调试技巧和解决方案自动保存为可复用的 skill，同时以试探性 YAML 笔记捕获尚未成熟的 pattern)
 author: Claude Code
-version: 4.0.0
+version: 4.1.1
 allowed-tools:
   - Read
   - Write
@@ -114,10 +114,10 @@ Non-trivial + Specific but not Verified) takes the tentative path — missing an
 from full skill extraction.
 
 **Tentative note path** (skips Steps 3-6):
-1. Ensure `memory/tentative/` directory exists (Write tool creates parent directories automatically)
+1. Ensure the canonical tentative directory exists — `~/.claude/skills/claudeception/memory/tentative/` (skill-relative, project-independent; see § Tentative Knowledge Management → Canonical location). Write tool creates parent directories automatically.
 2. Check for existing notes: match by filename `{name}.yaml`, fall back to LLM-assessed trigger similarity
 3. If match found: update `confidence`, add observation entry, update `last_seen`
-4. If new: create YAML note from `resources/instinct-template.yaml` with initial confidence 0.4
+4. If new: create YAML note from `resources/instinct-template.yaml` with initial confidence 0.4. If the note is bound to one project's tooling or constitution, set its optional `scope: project:<slug>` field (default is global / omit).
 5. See `resources/tentative-knowledge.md` for detailed confidence rules and edge cases
 
 ### Step 3: Research Best Practices (When Appropriate)
@@ -236,6 +236,8 @@ description: |
 
 ### Step 6: Save the Skill
 
+**Necessity gate (mandatory)** — before saving this skill, apply the `/necess --3` review (3 independent passes of the 5-gate necessity filter) to the proposal, then act on necess's aggregated verdict: converged **KEEP** → save as-is; **REFINE** → save the revised version; **RETRACT** → **suppress** the save (do not save the skill — keep as / downgrade to a tentative note, and report it); **mixed verdicts across passes** → surface necess's divergence report to the user and let them decide (per necess Strategy A — no majority vote). Run the gate **once**; necess output is final — do not re-gate it. The Step 2.5 tentative-note path (which skips Steps 3-6) is exempt — it is below the concrete-proposal bar; its *promotion* to a full skill returns through this gate. **Outcome tag (auditability)** — when the skill is saved (KEEP/REFINE), the save confirmation to the user (the message naming the newly-saved skill) must carry a one-line `necess --3: KEEP` / `necess --3: REFINE` tag; a *missing* tag is the visible signal that the gate was skipped. (RETRACT already reports the kept-as-tentative outcome; mixed-verdict already surfaces the divergence report — neither needs an extra tag.)
+
 Save new skills to the appropriate location:
 
 - **Project-specific skills**: `.claude/skills/[skill-name]/SKILL.md`
@@ -249,11 +251,12 @@ executable helpers.
 When `/claudeception` is invoked at the end of a session:
 
 1. **Review the Session**: Analyze the conversation history for extractable knowledge
-2. **Scan Tentative Notes**: Check `memory/tentative/*.yaml` for:
+2. **Scan Tentative Notes**: Check the canonical directory `~/.claude/skills/claudeception/memory/tentative/*.yaml` (skill-relative — see § Tentative Knowledge Management → Canonical location) for:
    - Existing notes that match observations from this session (update confidence)
    - Notes meeting promotion threshold (confidence >= 0.7, observations >= 2 from distinct sessions)
    - Notes declined for promotion twice in separate sessions (skip auto-suggest; see `resources/tentative-knowledge.md` § Promotion Declined Twice)
    - Stale notes past expiry thresholds (flag for cleanup; promotion takes precedence over stale)
+   - Notes carrying `scope: project:<slug>` whose slug does not match the current working-directory project: deprioritize (rank after in-scope/global notes; skip unless explicitly requested) — their triggers are project-bound and unlikely to match out-of-project work
 3. **Identify Candidates**: List potential skills (from session + promoted tentative notes)
 4. **Prioritize**: Focus on the highest-value, most reusable knowledge
 5. **Extract**: Create skills for the top candidates (typically 1-3 per session)
@@ -334,8 +337,20 @@ Skills should evolve:
 ## Tentative Knowledge Management
 
 Tentative notes capture emerging patterns that don't yet meet all 4 Quality Criteria. They live
-in `memory/tentative/` as lightweight YAML files, accumulating confidence through repeated
-observations until they are promoted to full skills or expire.
+as lightweight YAML files, accumulating confidence through repeated observations until they are
+promoted to full skills or expire.
+
+**Canonical location (v4.x):** ALL tentative notes live in **one** skill-relative directory —
+`~/.claude/skills/claudeception/memory/tentative/` — regardless of which project / working
+directory the session runs in. This is deliberately project-independent so every session's
+Retrospective scan sees the full note set; a project-relative path (`~/.claude/projects/<project>/…`)
+silently hides notes written under a different cwd, fragmenting the knowledge base. Every
+`memory/tentative/` reference in this skill and its `resources/` files resolves to this one
+directory. A note bound to a single project's tooling or constitution may carry an optional
+`scope: project:<slug>` field (metadata only — it does NOT change storage location; Retrospective
+MAY deprioritize out-of-scope notes when running in a non-matching project). Cross-project signal
+for confidence (the +0.20 "different context" delta) is judged from each observation's recorded
+session/context, NOT from the file's location.
 
 **Schema**: See `resources/instinct-template.yaml` for the YAML template with field documentation.
 
@@ -432,17 +447,17 @@ debugging frustrating when you're looking in the wrong place.
 
 ## Design Rules
 - Always check terminal/server logs before browser console for SSR errors — this
-  is the core diagnostic principle; skipping it wastes time looking in the wrong place
-- Prefer structured error responses (`notFound`, `redirect`) over throwing — produces
-  actionable error states instead of generic error pages
+  is the core diagnostic principle; looking in the browser first wastes debugging time
+- Prefer structured error responses (`{ notFound: true }`, `{ redirect: {...} }`)
+  over throwing — they produce actionable error states instead of generic error pages
 
 ## Failure Modes
-- **Custom error boundaries masking errors**: If `_error.tsx` or `error.tsx` swallows
-  errors before logging, terminal may also appear clean → inspect error boundary code
-  for silent catches
-- **Containerized deployments**: Server logs may route to container stdout rather than
-  the visible terminal → check `docker logs` or orchestrator dashboards (CloudWatch,
-  Datadog)
+- **Custom error boundaries masking errors**: If `_error.tsx` (or `_error.js`)
+  swallows errors without logging, the terminal may also appear clean → inspect
+  error boundary code for silent catches
+- **Containerized/serverless deployments**: Server logs may route to container stdout
+  rather than a visible terminal → check `docker logs`, provider dashboards (Vercel
+  Functions, CloudWatch), or structured logging services
 
 ## Verification
 After checking terminal, you should see the actual stack trace with file 

@@ -3,6 +3,11 @@
 Reference document for claudeception v4.0.0 Tentative Knowledge Layer.
 SKILL.md contains summaries; this file has the complete rules and edge cases.
 
+> **Storage location**: All `memory/tentative/` paths in this document resolve to the single
+> canonical skill-relative directory `~/.claude/skills/claudeception/memory/tentative/` — see
+> SKILL.md § Tentative Knowledge Management → Canonical location. (v4.x: unified from the former
+> project-relative storage to eliminate cwd-dependent scan gaps.)
+
 ## Confidence Arithmetic
 
 ### Initial Assignment
@@ -107,6 +112,12 @@ Tentative notes use `{name}.yaml` as filename (e.g., `memory/tentative/git-rebas
 
 ## v4.1.0 Placeholder: Cross-Project Aggregation
 
-**Not yet implemented.** Planned feature: when the same pattern appears in `memory/tentative/`
-across 2+ distinct projects with average confidence >= 0.8, suggest global promotion to a
+**Not yet implemented.** Planned feature: when the same pattern is observed across 2+ distinct
+project contexts (detected via `scope:` / per-observation session-context metadata within the
+single canonical dir) with average confidence >= 0.8, suggest global promotion to a
 user-level skill (installed in `~/.claude/skills/`). Design details pending v4.1.0 development.
+
+> **v4.x note**: with single skill-relative storage (see SKILL.md § Canonical location),
+> cross-project recurrence now accumulates as multiple observations *within one note* (each tagged
+> by session/context) rather than as separate per-project files — subsuming most of the original
+> aggregation need. The detection mechanism here will be revised when v4.1.0 is implemented.
