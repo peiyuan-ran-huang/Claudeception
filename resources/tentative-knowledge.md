@@ -55,8 +55,8 @@ All three conditions must be met:
 subdirectory is never scanned by any eligibility, offer, Retrospective, or expiry pass: it holds
 discarded notes and some pre-v4.2.0 promotion archives (some carrying a `.promoted-<date>`
 filename suffix or an in-file header naming the durable home). Those archives are left in place
-— external provenance pointers reference the `_trash/` paths (e.g.
-`skills/subagent-claim-verification/SKILL.md`) — and the dedup cost is accepted and recorded
+— external provenance pointers reference the `_trash/` paths (a promoted skill's own
+`SKILL.md` may cite the archived note it came from) — and the dedup cost is accepted and recorded
 here: a recurrence of one of those archived patterns opens a fresh note at 0.4 instead of
 updating the archive.
 
@@ -95,7 +95,7 @@ note from being promoted via confirmation alone (the "fast-track loophole").
 ### Offer Cadence (Cooldown) — automatic Tier-3 offers
 
 Applies to automatic promotion offers raised outside an explicit `/claudeception` Retrospective
-(the Tier-3 moment defined in `rules/claudeception-activation.md`). A note may be offered iff
+(the Tier-3 moment — see SKILL.md § Integration with Workflow). A note may be offered iff
 ALL of the following hold:
 
 1. it is eligible (bar + observations + un-retired, above), AND
@@ -117,14 +117,15 @@ cooldown, never the two-decline suppression (§ Promotion Declined Twice). Respo
 surfaced offer is already recorded — do not re-scan, re-ask, or append a second date); **跳过
 (skip)** → snooze — nothing else is recorded, and the note is re-offered no sooner
 than 14 days later; **拒绝 (decline)** → append a `promotion_declined` object entry. A context
-that suppresses offers (`/auto-run`, `/checkpoint`) emits no offer and therefore appends no
+that suppresses offers (an unattended run, a checkpoint hand-off) emits no offer and appends no
 date — the next interactive session offers naturally. **No scheduled tasks**: the dates are
 evaluated lazily at the per-session Tier-3 moment; nothing runs on a timer.
 
 **Entry point — what "the per-session Tier-3 moment" is**: not an independent scan. The
 evaluation runs when the note store is already open — a positive Tier-2 recording, an explicit
-`/claudeception` invocation, or a command that embeds the check (e.g. `/work`). A
-session whose every Tier-1 self-check is negative reads no YAML and surfaces no offer (Tier 1's
+`/claudeception` invocation, or a command that embeds the check (e.g. a session-summary
+command). A session whose every Tier-1 self-check is negative reads no YAML and surfaces no
+offer (Tier 1's
 no-tool-call guarantee governs); the candidate waits for the next such moment. This is
 deliberate — lazy evaluation at zero standing cost — and yes, a positive Tier-1 about one
 pattern may surface an offer for a *different*, higher-confidence note: the store is open and
