@@ -40,7 +40,7 @@ promotion_offered: []               # ISO 8601 date strings, appended each time 
                                     # latest date gates the 14-day cooldown, which applies to the automatic
                                     # path only (see tentative-knowledge.md § Offer Cadence)
 # --- Set on promotion (v4.2.0 retirement — see tentative-knowledge.md § Promotion Steps 6) ---
-# A non-empty promoted_to RETIRES the note in place: excluded from eligibility and offers,
+# A promoted_to with non-whitespace content RETIRES the note in place: excluded from eligibility and offers,
 # exempt from expiry; the file stays for dedup + provenance. Pointer forms vary (skill name,
 # memory-file path, path#anchor) — tested as a string with non-whitespace content after
 # trimming (absent/null/empty/whitespace-only = NOT retired).
