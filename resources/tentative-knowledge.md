@@ -49,7 +49,7 @@ last to avoid premature floor-clamping that inflates the result.
 All three conditions must be met:
 1. `confidence >= 0.8`
 2. `observations.length >= 2`, from **>= 2 distinct sessions or dates**
-3. the note is **not retired**: `promoted_to` is empty or absent (see Promotion Steps step 6)
+3. the note is **not retired**: `promoted_to` is absent, null, empty, or whitespace-only (see Promotion Steps step 6)
 
 **Scan scope is pinned to the non-recursive glob `memory/tentative/*.yaml`.** The `_trash/`
 subdirectory is never scanned by any eligibility, offer, Retrospective, or expiry pass: it holds
@@ -123,7 +123,7 @@ evaluated lazily at the per-session Tier-3 moment; nothing runs on a timer.
 
 **Entry point — what "the per-session Tier-3 moment" is**: not an independent scan. The
 evaluation runs when the note store is already open — a positive Tier-2 recording, an explicit
-`/claudeception` or `/learn` invocation, or a command that embeds the check (e.g. `/work`). A
+`/claudeception` invocation, or a command that embeds the check (e.g. `/work`). A
 session whose every Tier-1 self-check is negative reads no YAML and surfaces no offer (Tier 1's
 no-tool-call guarantee governs); the candidate waits for the next such moment. This is
 deliberate — lazy evaluation at zero standing cost — and yes, a positive Tier-1 about one
@@ -159,9 +159,15 @@ Retired notes sit outside both sides of this rule — they are exempt from expir
 | 90 days since `last_seen`, no new observation | Mark stale; prompt user for cleanup | Knowledge may be outdated |
 | 180 days since `last_seen` | Move to `memory/tentative/_trash/` with an `.expired-<date>` filename suffix — reversible, never a hard delete (File Safety: no permanent deletion without user approval) | Definitely stale; reduce clutter |
 | `confidence < 0.3` AND 60 days since `last_seen` | Early move to `_trash/` (same reversible form) | Low confidence + idle = noise |
-| Note is retired (`promoted_to` non-empty) | **Exempt from all expiry rules** | The note is provenance; the knowledge's home is the promoted artifact |
+| Note is retired (`promoted_to` carrying non-whitespace content) | **Exempt from all expiry rules** | The note is provenance; the knowledge's home is the promoted artifact |
 
 "Days since last_seen" is calculated from `last_seen` field in the YAML, not from file modification time.
+
+**Executor**: the `_trash/` move is not one of this skill's declared tools (`allowed-tools` has no
+Bash or move/rename primitive) — it is performed by the user, or by the session via Bash under its
+own gates. When no move capability is available, **report the expired note for manual disposition**
+instead of Writing a copy into `_trash/`: a copy leaves the original inside the pinned scan glob,
+so the next expiry pass would re-detect it and write another.
 
 ## Deduplication Strategy
 

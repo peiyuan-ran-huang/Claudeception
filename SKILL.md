@@ -253,7 +253,7 @@ When `/claudeception` is invoked at the end of a session:
 1. **Review the Session**: Analyze the conversation history for extractable knowledge
 2. **Scan Tentative Notes**: Check the canonical directory `~/.claude/skills/claudeception/memory/tentative/*.yaml` (skill-relative — see § Tentative Knowledge Management → Canonical location) for:
    - Existing notes that match observations from this session (update confidence)
-   - Notes meeting promotion threshold (confidence >= 0.8, observations >= 2 from distinct sessions or dates) — excluding retired notes (`promoted_to` non-empty) and, for automatic offers, notes inside the 14-day offer cooldown (see § Promotion)
+   - Notes meeting promotion threshold (confidence >= 0.8, observations >= 2 from distinct sessions or dates) — excluding retired notes (`promoted_to` carrying non-whitespace content — § Retirement) and, for automatic offers, notes inside the 14-day offer cooldown (see § Promotion)
    - Notes declined for promotion twice in separate sessions (skip auto-suggest; see `resources/tentative-knowledge.md` § Promotion Declined Twice)
    - Stale notes past expiry thresholds (flag for cleanup; promotion takes precedence over stale)
    - Notes carrying `scope: project:<slug>` whose slug does not match the current working-directory project: deprioritize (rank after in-scope/global notes; skip unless explicitly requested) — their triggers are project-bound and unlikely to match out-of-project work
@@ -371,7 +371,7 @@ Confidence is clamped to [0.1, 0.95] after each adjustment.
 A tentative note is eligible for promotion when **all three** conditions are met:
 - `confidence >= 0.8`
 - `observations >= 2` from **>= 2 distinct sessions or dates**
-- the note is **not retired**: `promoted_to` is empty or absent (see § Retirement below)
+- the note is **not retired**: `promoted_to` is absent, null, empty, or whitespace-only (see § Retirement below)
 
 Scan scope is the non-recursive glob `memory/tentative/*.yaml`; the `_trash/` subdirectory is
 never scanned (see § Retirement).
@@ -413,14 +413,17 @@ dedup gap for those patterns is accepted (see `resources/tentative-knowledge.md`
 | 180 days since `last_seen` | Move to `memory/tentative/_trash/` with an `.expired-<date>` filename suffix (reversible — never a hard delete) |
 | `confidence < 0.3` AND 60 days since `last_seen` | Early move to `_trash/` (same reversible form) |
 
-Retired notes (`promoted_to` non-empty — § Retirement) are **exempt from all three rules**.
+Retired notes (`promoted_to` carrying non-whitespace content — § Retirement) are **exempt from all
+three rules**. The `_trash/` move itself is performed by the user or via Bash outside this skill's
+declared tool set; when no move capability is available, report the expired note for manual
+disposition instead of Writing a copy (details: `resources/tentative-knowledge.md` § Expiry Rules).
 
 If a note simultaneously meets promotion thresholds and stale criteria, **promotion takes precedence**.
 
 ### Detailed Rules
 
 See `resources/tentative-knowledge.md` for complete rules on confidence arithmetic edge cases,
-promotion protocol, expiry details, deduplication strategy, and cross-project aggregation (v4.1.0 placeholder).
+promotion protocol, expiry details, deduplication strategy, and cross-project aggregation (deferred — see that file's § Deferred: Cross-Project Aggregation).
 
 ## Example: Complete Extraction Flow
 
