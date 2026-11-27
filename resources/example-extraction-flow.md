@@ -1,6 +1,6 @@
 # Example: Complete Extraction Flow — moved from SKILL.md
 
-Moved verbatim from `SKILL.md` § Example: Complete Extraction Flow on 2026-11-12 (v4.4.0); the heading stays in `SKILL.md` with a pointer here. Step names refer to `SKILL.md` § Extraction Process.
+Moved verbatim from `SKILL.md` § Example: Complete Extraction Flow on 2026-11-12 (v4.4.0); the heading stays in `SKILL.md` with a pointer here. The closing note on the necessity gate was added in v4.4.1. Step names refer to `SKILL.md` § Extraction Process.
 
 ## Example: Complete Extraction Flow
 
@@ -93,4 +93,8 @@ Terminal shows: `TypeError: Cannot read property 'id' of undefined` at
 
 > **Tentative path**: If Step 2.5 routes to tentative, skip Steps 3-6 and create a YAML note per
 > `resources/instinct-template.yaml` with initial confidence 0.4. See Step 2.5 for the full flow.
+
+> **Necessity gate**: before the skill above is saved, Step 6's necessity gate runs on it, and
+> the save confirmation carries its outcome tag (KEEP or REFINE, in the form Step 6 gives). A
+> RETRACT keeps the proposal as a tentative note instead of saving it.
 

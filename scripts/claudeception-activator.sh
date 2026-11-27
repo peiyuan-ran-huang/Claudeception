@@ -31,6 +31,13 @@ EVALUATION PROTOCOL (NON-NEGOTIABLE):
 4. IF NO to all questions:
    SKIP: No skill extraction needed
 
+5. IF Skill(claudeception) cannot be loaded:
+   SAY SO with the reason, then use the fallbacks in the skill's
+   resources/tentative-knowledge.md (section "Tier-3 offer wording, gates
+   and fallbacks"): record a tentative note by hand from
+   resources/instinct-template.yaml, and promote nothing without consent.
+   If those files cannot be read either, say so and record nothing.
+
 This is NOT optional. Failing to evaluate means valuable knowledge is lost.
 The claudeception skill will decide whether to actually create a new
 skill based on its quality criteria.

@@ -109,7 +109,9 @@ ALL of the following hold:
 
 At most **one** offer per session (context-tracked, best-effort across `/compact` — the
 disk-persisted cooldown is the hard gate) — when several notes qualify, offer the
-highest-confidence one. On each offer actually surfaced — automatic, or a Retrospective
+first in-scope or global note `scripts/tentative_scan.py` lists, then the highest confidence (it
+lists another project's notes last and marks them; offer one only when the user asks for that
+project, `SKILL.md` § Retrospective Mode). On each offer actually surfaced — automatic, or a Retrospective
 presentation (step 3) — append today's ISO date to `promotion_offered` (a plain date list;
 create the field if absent). The cooldown itself gates only automatic offers: an explicit
 Retrospective still presents in-cooldown notes (the user asked) — but it bypasses **only** the
@@ -117,22 +119,30 @@ cooldown, never the two-decline suppression (§ Promotion Declined Twice). Respo
 **晋升 (promote)** → proceed directly to Promotion Steps step 4 for the note just offered (the
 surfaced offer is already recorded — do not re-scan, re-ask, or append a second date); **跳过
 (skip)** → snooze — nothing else is recorded, and the note is re-offered no sooner
-than 14 days later; **拒绝 (decline)** → append a `promotion_declined` object entry. A context
+than 14 days later; **拒绝 (decline)** → append a `promotion_declined` object entry. A reply that
+explicitly declines (拒绝 / decline / "don't offer this again") is a decline; any other clear
+refusal (不用 / no / 算了) is a skip. A context
 that suppresses offers (an unattended run, a checkpoint hand-off) emits no offer and appends no
 date — the next interactive session offers naturally. **No scheduled tasks**: the dates are
 evaluated lazily at the per-session Tier-3 moment; nothing runs on a timer.
 
 **Entry point — what "the per-session Tier-3 moment" is**: not an independent scan. The
 evaluation runs when the note store is already open — a positive Tier-2 recording, an explicit
-`/claudeception` invocation, or a command that embeds the check (e.g. a session-summary command). A
-session whose every Tier-1 self-check is negative reads no YAML and surfaces no offer (Tier 1's
+`/claudeception` invocation (which reads the store whatever the session's self-checks found), or a command that embeds the check (e.g. a session-summary command). A
+session whose every Tier-1 self-check is negative, and that has neither an explicit `/claudeception` invocation nor a command that embeds the check, reads no YAML and surfaces no offer (Tier 1's
 no-tool-call guarantee governs); the candidate waits for the next such moment. This is
 deliberate — lazy evaluation at zero standing cost — and yes, a positive Tier-1 about one
 pattern may surface an offer for a *different*, higher-confidence note: the store is open and
 the cadence picks the best candidate. The eligibility scan is `scripts/tentative_scan.py`, which
 extracts the fields (confidence, observation dates, retirement, cadence lists) and prints only the
 notes that may be offered — never load every note body into context; a note's full body is read
-only once selected. The offer's wording, the gates a promotion keeps, and the fallbacks when the
+only once selected. When the scanner cannot run, extract the same fields by hand: `confidence`,
+`last_seen`, `promoted_to`, `scope`, the `date` and `session` of each entry under `observations`
+and `promotion_declined`, and the `promotion_offered` dates. Use targeted greps over the YAML
+files (for example `grep -H -E '^(confidence|last_seen|promoted_to|scope):'`) or, with no shell,
+the file-read tool; a grep line is only a pointer, so read any field whose YAML shape it cannot
+show (a flow list, a quoted key). Offer a note only when those fields establish that it
+qualifies, and read the full body of the selected note only. The offer's wording, the gates a promotion keeps, and the fallbacks when the
 skill cannot be invoked are in the next subsection.
 
 ### Tier-3 offer wording, gates and fallbacks

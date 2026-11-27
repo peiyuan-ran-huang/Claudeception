@@ -2,7 +2,7 @@
 name: claudeception (自动skills提取)
 description: Claudeception is a continuous learning system that extracts reusable knowledge from work sessions. Triggers on /claudeception command, "save this as a skill", "what did we learn?", or after tasks involving non-obvious debugging, workarounds, or trial-and-error discovery. Creates new Claude Code skills when valuable, reusable knowledge is identified. Also captures tentative instinct notes for emerging patterns not yet ready for full skill extraction — lightweight YAML notes with confidence scoring in memory/tentative/. (中文 - 将工作中发现的调试技巧和解决方案自动保存为可复用的 skill，同时以试探性 YAML 笔记捕获尚未成熟的 pattern)
 author: Claude Code
-version: 4.4.0
+version: 4.4.1
 allowed-tools:
   - Read
   - Write
@@ -117,13 +117,13 @@ from full skill extraction.
 1. Ensure the canonical tentative directory exists — `~/.claude/skills/claudeception/memory/tentative/` (skill-relative, project-independent; see § Tentative Knowledge Management → Canonical location). Write tool creates parent directories automatically.
 2. Check for existing notes: match by filename `{name}.yaml`, fall back to LLM-assessed trigger similarity
 3. If match found: update `confidence`, add observation entry, update `last_seen`
-4. If new: create YAML note from `resources/instinct-template.yaml` with initial confidence 0.4. If the note is bound to one project's tooling or constitution, set its optional `scope: project:<slug>` field (default is global / omit).
+4. If new: create YAML note from `resources/instinct-template.yaml` with initial confidence 0.4. If the note is bound to one project's tooling or constitution, set its optional `scope: project:<slug>` field (default is global / omit). `<slug>` is the project root folder's name in lower case; write it the same way here and after `--project`, since the scanner matches the two exactly.
 5. See `resources/tentative-knowledge.md` for detailed confidence rules and edge cases
-6. Once the note is written or updated, run `python ~/.claude/skills/claudeception/scripts/tentative_scan.py` (through the session's own shell, under its own gates; `allowed-tools` names none); if it lists a note, make at most one promotion offer, for the first note it lists, as § Promotion and `resources/tentative-knowledge.md` § Offer Cadence say. If it cannot run (no shell, Python or PyYAML, or a nonzero exit), say so, judge the store by hand against those two sections, and install nothing: a run that failed is not an empty list.
+6. Once the note is written or updated, run `python ~/.claude/skills/claudeception/scripts/tentative_scan.py --project <slug>` (`python3` on a host that has no `python`; it needs Python 3.7 or later and PyYAML; `<slug>` names the current project, passed as one shell argument; outside a project, leave out both `--project` and the slug) (through the session's own shell, under its own gates; `allowed-tools` names none); if it lists a note, make at most one promotion offer, for the first in-scope or global note it lists (another project's note only when the user asks for that project), as § Promotion and `resources/tentative-knowledge.md` § Offer Cadence say. If it cannot run (no shell, Python or PyYAML, or a nonzero exit), say so, judge the store by hand against those two sections, and install nothing: a run that failed is not an empty list.
 
 ### Step 3: Research Best Practices (When Appropriate)
 
-Before creating the skill, read `resources/research-best-practices.md` when the topic involves specific technologies, frameworks or tools, or documentation that may have changed: it says when to search the web, how, and how to cite what you find (moved there verbatim 2026-11-12).
+Before creating the skill, read `resources/research-best-practices.md` when the topic involves specific technologies, frameworks or tools, documentation that may have changed, or a general practice that may have established community patterns: it says when to search the web, how, and how to cite what you find (moved there verbatim 2026-11-12).
 
 ### Step 4: Structure the Skill
 
@@ -218,7 +218,7 @@ When `/claudeception` is invoked at the end of a session:
    - Notes declined for promotion twice in separate sessions (skip auto-suggest; see `resources/tentative-knowledge.md` § Promotion Declined Twice)
    - Stale notes past expiry thresholds (flag for cleanup; promotion takes precedence over stale)
    - Notes carrying `scope: project:<slug>` whose slug does not match the current working-directory project: deprioritize (rank after in-scope/global notes; skip unless explicitly requested) — their triggers are project-bound and unlikely to match out-of-project work
-   - For the promotion candidates run `python ~/.claude/skills/claudeception/scripts/tentative_scan.py --retrospective` (it applies the bar and the two-decline suppression, not the cooldown), and `--stale` / `--expired` for the expiry thresholds; if it cannot run, do as Step 2.5 item 6 says.
+   - For the promotion candidates run `python ~/.claude/skills/claudeception/scripts/tentative_scan.py --retrospective --project <slug>` (`python3` where there is no `python`; it ranks other projects' notes last and marks them, present one only when the user asked for that project; it applies the bar and the two-decline suppression, not the cooldown), and `--stale` / `--expired` for the expiry thresholds; if it cannot run, do as Step 2.5 item 6 says.
 3. **Identify Candidates**: List potential skills (from session + promoted tentative notes)
 4. **Prioritize**: Focus on the highest-value, most reusable knowledge
 5. **Extract**: Create skills for the top candidates (typically 1-3 per session)
@@ -328,8 +328,13 @@ A tentative note is eligible for promotion when **all three** conditions are met
 
 The bar was raised from 0.8 to 0.9 on 2026-08-27 (v4.3.0). Two consequences a
 reader will otherwise re-derive. **The band is narrow by construction**: confidence clamps at 0.95
-and the deltas are +0.15/+0.20, so the ordinary accumulation paths step 0.70 → 0.85 → 0.95 and
-0.60 → 0.80 → 0.95 — nothing lands in [0.90, 0.94] except `0.70 + 0.20`. A 0.9 bar therefore
+and the deltas are +0.15/+0.20 (+0.30 on explicit user confirmation), so many accumulation
+paths step over the band: 0.70 → 0.85 → 0.95 and 0.60 → 0.80 → 0.95. Every score the documented increments produce is a
+multiple of 0.05 (start 0.4, deltas and clamp bounds all multiples of 0.05), so the only value
+in [0.90, 0.94] is 0.90 itself, reached for example by `0.70 + 0.20`, `0.75 + 0.15` (the path
+0.40 → 0.60 → 0.75 → 0.90) or `0.60 + 0.30`; such a 0.90 is a valid score, not a
+scoring error, and the scanner allows 1e-9 below the bar, and only there, so a 0.90 saved as raw
+floating-point arithmetic (0.8999999999999999) still meets it; every other comparison uses the value as written. A 0.9 bar therefore
 behaves close to a 0.95 one, costing roughly one further observation than 0.8 did; that is the
 intended tightening, not a defect to "fix" by moving the clamp. **The raise is not retroactive**:
 notes already promoted keep their promotion and are not re-audited — retirement (`promoted_to`)

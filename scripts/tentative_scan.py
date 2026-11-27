@@ -29,15 +29,23 @@ Usage:
   python tentative_scan.py --expired       notes § Expiry says to move, with the row each meets
   python tentative_scan.py --stale         notes § Expiry says to report as stale (90 days)
   python tentative_scan.py --selftest      fixture tests in a temporary directory
-Options: --store DIR (default: ../memory/tentative beside this script),
-         --today YYYY-MM-DD (default: the local date).
+Options: --store DIR (default: ../memory/tentative beside this script; an
+         absent store is reported as holding no notes; a path that
+         exists but cannot be listed as a directory is an error, exit 2),
+         --today YYYY-MM-DD (default: the local date),
+         --project SLUG (the current project, for the scope ranking;
+         trimmed, and an empty value counts as not given).
+Needs Python 3.7 or later and PyYAML; run it as `python` or `python3`,
+whichever the host has (the one PyYAML is installed for).
 
 Every top-level file is counted (the loose pattern) and falls in exactly one
 class, printed in the header of every run:
-  * NOT-PARSED: outside the scan glob *.yaml, a YAML error, a duplicate or
+  * NOT-PARSED: a symbolic link, outside the scan glob *.yaml, a YAML error
+    (or nesting too deep to read), a duplicate or
     unhashable key, a scalar YAML cannot build (an unquoted 2026-99-99), not a
-    mapping, a confidence that is missing or not a number, or a
-    promotion_offered / promotion_declined that is not a list. Excluded from
+    mapping, a confidence that is missing or not a number (or too large to
+    read as one), or a promotion_offered / promotion_declined that is neither
+    a list nor null (null reads as absent). Excluded from
     every list (tentative-knowledge.md § Edge Cases, "Unreadable state").
   * BAR-UNEVALUABLE: parsed, `observations` is not a list, and the bar's
     other conjuncts hold (confidence >= 0.9, not retired), so the
@@ -55,36 +63,62 @@ class, printed in the header of every run:
 Reading choices the canonical text leaves open, fixed here and stated so a
 reader can check them:
   * "distinct dates" counts unique parseable observation `date:` values;
-    "distinct sessions" counts unique non-empty `session:` values compared as
-    exact strings after trimming. Session values are free text, so one session
+    "distinct sessions" counts unique non-empty `session:` values (text, or an
+    integer read as text) compared as exact strings after trimming; a session
+    value of any other type is not counted and is reported. Session values are free text, so one session
     written two ways counts twice: a note that clears the bar on sessions alone
     (all observations on one date) is printed with basis=sessions so the
     reader can check it.
-  * Declines: entries with a `session:` count by unique session; entries
-    without one count by unique date; the two counts are added. So an entry
-    with a session and a legacy entry on the same date count as two (the
-    canonical text does not settle that mixed case).
+  * Declines: entries with a text `session:` count by unique session; entries
+    without one count by unique date, except that a legacy date already
+    carried by a session entry is not counted again (one refusal recorded in
+    both forms counts once); the two counts are added.
   * A future-dated promotion_offered entry is counted as today, as § Offer
     Cadence says, on every scan. A scan that keeps no state cannot also give
     the bounded 14 days the same sentence promises: the cooldown runs until 14
     days after that date. So the offer and Retrospective runs list such entries
     on a line of their own, for the user to settle.
   * A confidence outside the clamp [0.1, 0.95] is evaluated as written and
-    reported as a warning.
+    reported as a warning. A confidence that is not finite (.inf, .nan) is
+    NOT-PARSED. The 0.9 bar alone allows 1e-9 below it, so a value saved as
+    raw arithmetic (0.7 + 0.2 written as 0.8999999999999999) meets the bar it
+    equals; every other comparison uses the value as written.
+  * A scope of the form project:<slug> that does not name the --project slug
+    (every project scope, when --project is not given) is listed after the
+    in-scope and global notes, as SKILL.md § Retrospective Mode ranks them.
+  * A top-level symbolic link present when the store is listed is NOT-PARSED
+    and never followed, so a link cannot bring a note from _trash/ or from
+    outside the store into a scan. The check is made at listing time: a file
+    swapped for a link between listing and reading is not caught, and a
+    linked store directory is itself followed (the store is trusted to be
+    written only by the skill).
+  * Control and format characters (Unicode categories Cc and Cf, which
+    include the bidirectional and zero-width characters), line and paragraph
+    separators and backslashes in file names, scopes and diagnostics are
+    printed as escapes, so one result always prints as one line and two names
+    that differ only in such characters print differently; visually similar
+    letters are not told apart.
+    Rejected cadence values are quoted in shortened form.
+  * Candidate lists print before the per-file diagnostics; a note that is not
+    listed but carries warnings is named on a line of its own.
   * last_seen older than the newest observation date is reported as a warning
     (the expiry rows read last_seen, as § Expiry Rules says; the warning tells
     the caller not to act on that note blind).
 """
 
 import argparse
+import contextlib
 import datetime as dt
 import hashlib
 import io
+import math
 import os
 import re
+import reprlib
 import shutil
 import sys
 import tempfile
+import unicodedata
 
 try:
     import yaml
@@ -102,8 +136,23 @@ EXPIRE_DAYS = 180
 EARLY_DAYS = 60
 EARLY_CONFIDENCE = 0.3
 CLAMP = (0.1, 0.95)
+BAR_TOLERANCE = 1e-9  # raw float arithmetic only, e.g. 0.7 + 0.2
 
 ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+ESC_CATEGORIES = ("Cc", "Cf", "Zl", "Zp")
+
+
+def _esc_char(ch):
+    if ch != "\\" and unicodedata.category(ch) not in ESC_CATEGORIES:
+        return ch
+    o = ord(ch)
+    return f"\\x{o:02x}" if o < 256 else f"\\u{o:04x}"
+
+
+def esc(value):
+    """Printable one-line form: control and format characters (Unicode categories
+    Cc and Cf), line and paragraph separators and backslashes as escapes."""
+    return "".join(_esc_char(ch) for ch in str(value))
 
 
 class _StrictLoader(yaml.SafeLoader):
@@ -147,6 +196,18 @@ def to_date(value):
     return None
 
 
+def meets_bar(confidence):
+    """SKILL.md § Promotion: confidence >= 0.9, allowing raw float arithmetic only."""
+    return confidence >= BAR_CONFIDENCE - BAR_TOLERANCE
+
+
+def session_text(value):
+    """A session ID: trimmed text, or an integer as text; any other value is none."""
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        return ""
+    return str(value).strip()
+
+
 def is_retired(data):
     """§ Retirement: promoted_to with non-whitespace content after trimming."""
     v = data.get("promoted_to")
@@ -178,8 +239,10 @@ class Note:
             else:
                 dates.add(d)
             s = obs.get("session")
-            if s is not None and str(s).strip():
-                sessions.add(str(s).strip())
+            if session_text(s):
+                sessions.add(session_text(s))
+            elif s is not None and not isinstance(s, str):
+                self.warnings.append(f"observation {i + 1} session is not text; not counted")
         self.obs_dates = dates
         self.obs_sessions = sessions
         if dates and self.last_seen and self.last_seen < max(dates):
@@ -204,14 +267,22 @@ class Note:
             else:
                 bad_off.append(e)
         if bad_off:
-            self.warnings.append(f"unparseable promotion_offered entries ignored: {bad_off!r}")
+            self.warnings.append(
+                f"unparseable promotion_offered entries ignored: {reprlib.repr(bad_off)}")
         dec_sessions, dec_dates, bad_dec = set(), set(), []
+        session_dates = set()
         for e in data.get("promotion_declined") or []:
             if isinstance(e, dict):
-                s = e.get("session")
-                if s is not None and str(s).strip():
-                    dec_sessions.add(str(s).strip())
+                s = session_text(e.get("session"))
+                if s:
+                    dec_sessions.add(s)
+                    sd = to_date(e.get("date"))
+                    if sd:
+                        session_dates.add(sd)
                     continue
+                if e.get("session") is not None and not isinstance(e.get("session"), str):
+                    self.warnings.append("a promotion_declined session is not text; "
+                                         "that entry is counted by its date")
                 d = to_date(e.get("date"))
             else:
                 d = to_date(e)
@@ -220,12 +291,13 @@ class Note:
             else:
                 bad_dec.append(e)
         if bad_dec:
-            self.warnings.append(f"unparseable promotion_declined entries not counted: {bad_dec!r}")
-        self.declines = len(dec_sessions) + len(dec_dates)
+            self.warnings.append(
+                f"unparseable promotion_declined entries not counted: {reprlib.repr(bad_dec)}")
+        self.declines = len(dec_sessions) + len(dec_dates - session_dates)
 
     @property
     def klass(self):
-        if not self.obs_ok and self.confidence >= BAR_CONFIDENCE and not self.retired:
+        if not self.obs_ok and meets_bar(self.confidence) and not self.retired:
             return "BAR-UNEVALUABLE"
         if self.last_seen is None:
             return "EXPIRY-UNEVALUABLE"
@@ -242,7 +314,7 @@ class Note:
         return None
 
     def eligible(self):
-        return (self.confidence >= BAR_CONFIDENCE and self.bar_basis() is not None
+        return (meets_bar(self.confidence) and self.bar_basis() is not None
                 and not self.retired)
 
     # tentative-knowledge.md § Promotion Declined Twice
@@ -279,6 +351,8 @@ def validate(data):
     c = data.get("confidence")
     if isinstance(c, bool) or not isinstance(c, (int, float)):
         return f"confidence is missing or not a number ({c!r})"
+    if isinstance(c, float) and not math.isfinite(c):
+        return f"confidence is not finite ({c!r})"
     for f in ("promotion_offered", "promotion_declined"):
         if f in data and data[f] is not None and not isinstance(data[f], list):
             return f"{f} is not a list"
@@ -286,18 +360,26 @@ def validate(data):
 
 
 def load_store(store):
-    """Loose pattern: every regular file at the top level. Strict: *.yaml that parses as a note."""
-    loose = sorted(e.name for e in os.scandir(store) if e.is_file())
+    """Loose pattern: every top-level regular file or symbolic link (a link is NOT-PARSED,
+    never followed). Strict: *.yaml that parses as a note."""
+    entries = {e.name: e for e in os.scandir(store)
+               if e.is_symlink() or e.is_file(follow_symlinks=False)}
+    loose = sorted(entries)
     notes, rejected = [], []
     for fn in loose:
+        if entries[fn].is_symlink():
+            rejected.append((fn, "symbolic link, not followed"))
+            continue
         if not fn.endswith(".yaml"):
             rejected.append((fn, "outside the scan glob *.yaml"))
             continue
         try:
             with open(os.path.join(store, fn), encoding="utf-8") as fh:
                 data = yaml.load(fh, Loader=_StrictLoader)  # SafeLoader subclass
-        except (OSError, UnicodeDecodeError, yaml.YAMLError, ValueError, TypeError) as exc:
+        except (OSError, UnicodeDecodeError, yaml.YAMLError, ValueError, TypeError,
+                RecursionError) as exc:
             # ValueError: a scalar YAML resolves but cannot build, e.g. an unquoted 2026-99-99
+            # RecursionError: nesting too deep to read; this file only, the scan goes on
             first = str(exc).splitlines()[0] if str(exc) else ""
             rejected.append((fn, f"{type(exc).__name__}: {first}"))
             continue
@@ -333,26 +415,51 @@ def held_by_precedence(note, today):
             and note.days_idle(today) >= STALE_DAYS)
 
 
-def report(store, today, mode, out=sys.stdout):
-    loose, notes, rejected = load_store(store)
+def out_of_scope(note, project):
+    """True for a project:<slug> scope that does not name the current project."""
+    sc = str(note.scope).strip()
+    return sc.startswith("project:") and (project is None or sc != f"project:{project}")
 
+
+def show_path(path):
+    """A path for display: on Windows its separators print as /, so esc() escapes
+    only backslashes that are part of a name."""
+    return esc(path.replace(os.sep, "/") if os.sep == "\\" else path)
+
+
+def report(store, today, mode, out=None, project=None):
     def p(s=""):
-        print(s, file=out)
+        print(s, file=out if out is not None else sys.stdout)
+
+    try:
+        os.lstat(store)
+    except FileNotFoundError:
+        p(f"store: {show_path(store)}")
+        p(f"today: {today.isoformat()}")
+        p("store absent: no notes have been recorded yet, so there is nothing to list (0 candidates)")
+        return 0
+    except OSError as exc:
+        print(f"tentative_scan: cannot read the store {show_path(store)}: {esc(exc)}", file=sys.stderr)
+        return 2
+    try:
+        loose, notes, rejected = load_store(store)
+    except OSError as exc:  # not a directory, a broken link, or not readable
+        print(f"tentative_scan: cannot list the store {show_path(store)}: "
+              f"{type(exc).__name__}: {esc(exc)}", file=sys.stderr)
+        return 2
 
     bar_un = [n for n in notes if n.klass == "BAR-UNEVALUABLE"]
     exp_un = [n for n in notes if n.klass == "EXPIRY-UNEVALUABLE"]
-    p(f"store: {store}")
+    p(f"store: {show_path(store)}")
     p(f"today: {today.isoformat()}")
     p(f"candidates (loose: every top-level file): {len(loose)}; NOT-PARSED: {len(rejected)}; "
       f"parsed: {len(notes)} = evaluated {len(notes) - len(bar_un) - len(exp_un)} "
       f"+ BAR-UNEVALUABLE {len(bar_un)} + EXPIRY-UNEVALUABLE {len(exp_un)}")
-    for fn, why in rejected:
-        p(f"  NOT-PARSED {fn}: {why}")
-    for n in bar_un:
-        p(f"  BAR-UNEVALUABLE {n.filename}: observations is not a list")
+    diag = [f"  NOT-PARSED {esc(fn)}: {esc(why)}" for fn, why in rejected]
+    diag += [f"  BAR-UNEVALUABLE {esc(n.filename)}: observations is not a list" for n in bar_un]
     if mode in ("expired", "stale"):
-        for n in exp_un:
-            p(f"  EXPIRY-UNEVALUABLE {n.filename}: no ISO last_seen")
+        diag += [f"  EXPIRY-UNEVALUABLE {esc(n.filename)}: no ISO last_seen" for n in exp_un]
+    listed = set()
     if mode in ("offer", "retrospective"):
         if mode == "offer":
             sel = [n for n in notes if n.offerable(today)]
@@ -360,42 +467,56 @@ def report(store, today, mode, out=sys.stdout):
         else:
             sel = [n for n in notes if n.eligible() and not n.suppressed()]
             title = "eligible for a Retrospective presentation (cooldown bypassed)"
-        sel.sort(key=lambda n: (-n.confidence, n.name))
-        p(f"{title}: {len(sel)}, highest confidence first")
+        sel.sort(key=lambda n: (out_of_scope(n, project), -n.confidence, n.name))
+        p(f"{title}: {len(sel)}, in-scope and global notes first, then highest confidence "
+          f"(current project: {esc(project) if project else 'not given'})")
         for n in sel:
+            listed.add(n.filename)
             last = n.last_offered(today)
-            p(f"  {n.confidence:.2f}  {n.filename}  obs={len(n.observations)} "
+            p(f"  {n.confidence:.2f}  {esc(n.filename)}  obs={len(n.observations)} "
               f"dates={len(n.obs_dates)} sessions={len(n.obs_sessions)} basis={n.bar_basis()} "
-              f"last_offered={last or 'never'} declines={n.declines} scope={n.scope}")
+              f"last_offered={last or 'never'} declines={n.declines} scope={esc(n.scope)}"
+              + ("  (other project's scope)" if out_of_scope(n, project) else ""))
             for w in n.warnings:
-                p(f"      warning: {w}")
+                p(f"      warning: {esc(w)}")
         fut = sorted((n for n in notes if n.future_offers(today)), key=lambda n: n.filename)
         p(f"future-dated promotion_offered (counted as today on every scan, so the cooldown "
           f"runs until 14 days after that date; tell the user): {len(fut)}")
         for n in fut:
-            p(f"  {n.filename}  future={', '.join(d.isoformat() for d in n.future_offers(today))}")
+            p(f"  {esc(n.filename)}  future={', '.join(d.isoformat() for d in n.future_offers(today))}")
     elif mode == "expired":
         sel = sorted(((n, expiry_rows(n, today)) for n in notes), key=lambda x: x[0].filename)
         sel = [(n, r) for n, r in sel if r]
         p(f"to move under § Expiry: {len(sel)}")
         for n, rows in sel:
-            p(f"  {n.filename}  last_seen={n.last_seen}  confidence={n.confidence:g}  "
-              f"rows={' + '.join(rows)}  move-to=_trash/{n.filename}.expired-{today.isoformat()}")
+            listed.add(n.filename)
+            p(f"  {esc(n.filename)}  last_seen={n.last_seen}  confidence={n.confidence:g}  "
+              f"rows={' + '.join(rows)}  move-to=_trash/{esc(n.filename)}.expired-{today.isoformat()}")
             for w in n.warnings:
-                p(f"      warning: {w}")
+                p(f"      warning: {esc(w)}")
         held = sorted((n for n in notes if held_by_precedence(n, today)), key=lambda n: n.filename)
         p(f"held back (meets the promotion bar; promotion takes precedence): {len(held)}")
         for n in held:
-            p(f"  {n.filename}  last_seen={n.last_seen}")
+            p(f"  {esc(n.filename)}  last_seen={n.last_seen}")
     elif mode == "stale":
         sel = sorted((n for n in notes if is_stale(n, today)), key=lambda n: n.filename)
         p(f"stale under § Expiry (90 days since last_seen, not retired, not promotion-eligible): {len(sel)}")
         for n in sel:
+            listed.add(n.filename)
             also = expiry_rows(n, today)
-            p(f"  {n.filename}  last_seen={n.last_seen}  idle={n.days_idle(today)}"
+            p(f"  {esc(n.filename)}  last_seen={n.last_seen}  idle={n.days_idle(today)}"
               + (f"  (also a move row: {' + '.join(also)})" if also else ""))
             for w in n.warnings:
-                p(f"      warning: {w}")
+                p(f"      warning: {esc(w)}")
+    unlisted = sorted((n for n in notes if n.warnings and n.filename not in listed),
+                      key=lambda n: n.filename)
+    p(f"notes not listed above that carry warnings (check them before relying on this run): "
+      f"{len(unlisted)}")
+    for n in unlisted:
+        p(f"  {esc(n.filename)}  warnings={len(n.warnings)}  first: {esc(n.warnings[0])}")
+    p(f"per-file diagnostics: {len(diag)}")
+    for line in diag:
+        p(line)
     return 0
 
 
@@ -633,6 +754,7 @@ def _selftest():
         shutil.rmtree(tmp, ignore_errors=True)
     if os.path.exists(tmp):
         fails.append(f"temporary directory left behind: {tmp}")
+    _selftest_hardening(today, fails)
     if fails:
         for f in fails:
             print(f"SELFTEST FAIL: {f}")
@@ -641,6 +763,129 @@ def _selftest():
     print("SELFTEST OK: bar, cadence, decline counting, parse classes, expiry and "
           "read-only checks passed; temporary directory removed")
     return 0
+
+
+def _selftest_hardening(today, fails):
+    """Fixtures for the v4.4.1 hardening, in a store of their own."""
+    def ago(n):
+        return (today - dt.timedelta(days=n)).isoformat()
+
+    def check(label, cond):
+        if not cond:
+            fails.append(label)
+
+    base = tempfile.mkdtemp(prefix="tentative_scan_selftest_h_")
+    tmp = os.path.join(base, "store")
+    os.mkdir(tmp)
+    obs2 = f'observations:\n  - date: "{ago(30)}"\n  - date: "{ago(20)}"\nlast_seen: "{ago(20)}"\n'
+
+    def raw(fn, text):
+        with open(os.path.join(tmp, fn), "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    try:
+        raw("conf-inf.yaml", "name: a\nconfidence: .inf\n" + obs2)
+        raw("conf-nan.yaml", "name: b\nconfidence: .nan\n" + obs2)
+        raw("conf-raw-sum.yaml", "name: c\nconfidence: 0.8999999999999999\n" + obs2)
+        raw("deep.yaml", "name: d\nconfidence: 0.95\nx: " + "[" * 5000 + "]" * 5000 + "\n" + obs2)
+        raw("scope-other.yaml", "name: e\nconfidence: 0.95\nscope: project:other\n" + obs2)
+        raw("scope-here.yaml", "name: f\nconfidence: 0.92\nscope: project:here\n" + obs2)
+        raw("scope-global.yaml", "name: g\nconfidence: 0.91\n" + obs2)
+        raw("scope-newline.yaml", 'name: h\nconfidence: 0.9\nscope: "global\\n  0.95  fake.yaml"\n' + obs2)
+        raw("dec-both-forms.yaml", "name: i\nconfidence: 0.9\n" + obs2
+            + f'promotion_declined:\n  - "{ago(40)}"\n  - date: "{ago(40)}"\n    session: "A"\n')
+        raw("cad-bad-and-13d.yaml", "name: j\nconfidence: 0.9\n" + obs2
+            + f'promotion_offered:\n  - "soon"\n  - "{ago(13)}"\n')
+        raw("conf-off-grid.yaml", "name: l\nconfidence: 0.8999999\n" + obs2)
+        raw("conf-huge-int.yaml", "name: m\nconfidence: " + "9" * 400 + "\n" + obs2)
+        raw("sess-bad.yaml", f'name: n\nconfidence: 0.95\nobservations:\n  - date: "{ago(20)}"\n'
+            f'    session: []\n  - date: "{ago(20)}"\n    session: {{}}\nlast_seen: "{ago(20)}"\n')
+        raw("sess-int.yaml", f'name: o\nconfidence: 0.95\nobservations:\n  - date: "{ago(20)}"\n'
+            f'    session: 101\n  - date: "{ago(20)}"\n    session: 102\nlast_seen: "{ago(20)}"\n')
+        raw("expire-raw.yaml", f'name: p\nconfidence: 0.2999999\nobservations: []\n'
+            f'last_seen: "{ago(60)}"\n')
+        linked = False
+        try:
+            os.mkdir(os.path.join(tmp, "_trash"))
+            raw(os.path.join("_trash", "archived.yaml"), "name: k\nconfidence: 0.95\n" + obs2)
+            os.symlink(os.path.join(tmp, "_trash", "archived.yaml"), os.path.join(tmp, "alias.yaml"))
+            linked = True
+        except (OSError, NotImplementedError):
+            print("SELFTEST NOTE: symbolic-link fixture skipped (no symlink privilege on this host)")
+        loose, notes, rejected = load_store(tmp)
+        by = {n.filename[:-5]: n for n in notes}
+        rej = dict(rejected)
+        check("confidence .inf is NOT-PARSED", "not finite" in rej.get("conf-inf.yaml", ""))
+        check("confidence .nan is NOT-PARSED", "not finite" in rej.get("conf-nan.yaml", ""))
+        check("0.8999999999999999 meets the 0.9 bar", by["conf-raw-sum"].eligible())
+        check("deep nesting rejects that file only",
+              "RecursionError" in rej.get("deep.yaml", "") and "scope-global" in by)
+        check("one refusal in both forms counts once", by["dec-both-forms"].declines == 1)
+        if linked:
+            check("a symbolic link is NOT-PARSED and not followed",
+                  "symbolic link" in rej.get("alias.yaml", "") and "alias" not in by)
+        buf = io.StringIO()
+        report(tmp, today, "retrospective", out=buf, project="here")
+        out = buf.getvalue()
+        rows = [ln for ln in out.splitlines() if ln.startswith("  0.")]
+        names = [ln.split()[1] for ln in rows]
+        check("in-scope and global notes rank before another project's note",
+              names.index("scope-here.yaml") < names.index("scope-global.yaml")
+              < names.index("scope-other.yaml"))
+        check("a newline in scope stays on one line",
+              not any(ln.startswith("  0.95  fake.yaml") for ln in out.splitlines())
+              and "\\x0a" in out)
+        check("candidate rows print before the per-file diagnostic rows",
+              out.index("\n  0.") < out.index("\n  NOT-PARSED "))
+        check("0.8999999 (off the grid) stays below the 0.9 bar", not by["conf-off-grid"].eligible())
+        check("an oversized integer confidence rejects that file only",
+              "OverflowError" in rej.get("conf-huge-int.yaml", "") and "scope-global" in by)
+        check("non-text session values are not counted, and are reported",
+              by["sess-bad"].bar_basis() is None
+              and any("session is not text" in w for w in by["sess-bad"].warnings))
+        check("integer session values count as sessions", by["sess-int"].bar_basis() == "sessions")
+        check("0.2999999 at 60 days meets the early-expiry row",
+              any(r.startswith("early") for r in expiry_rows(by["expire-raw"], today)))
+        check("a backslash escape and the character it names print differently",
+              esc("a\nb") != esc("a\\x0ab") and esc("\u202e") == "\\u202e")
+        check("C1 controls and zero-width characters are escaped",
+              all(esc("a" + chr(o) + "b") != "a" + chr(o) + "b"
+                  for o in (0x9B, 0xAD, 0x61C, 0x200B, 0x2060, 0xFEFF)))
+        buf = io.StringIO()
+        report(tmp, today, "offer", out=buf)
+        check("an unlisted note's warning is named",
+              "  cad-bad-and-13d.yaml  warnings=" in buf.getvalue())
+        buf = io.StringIO()
+        check("an absent store reports no notes and returns 0",
+              report(os.path.join(base, "missing"), today, "retrospective", out=buf) == 0
+              and "store absent" in buf.getvalue())
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc_file = report(os.path.join(tmp, "scope-global.yaml"), today, "offer", out=io.StringIO())
+        check("a store path that is a file is an error, not an empty store",
+              rc_file == 2 and "cannot list the store" in err.getvalue())
+        out_main = io.StringIO()
+        with contextlib.redirect_stdout(out_main):
+            rc_main = main(["--store", tmp, "--retrospective", "--project", " here ",
+                            "--today", today.isoformat()])
+        check("main() forwards a trimmed --project",
+              rc_main == 0 and "(current project: here)" in out_main.getvalue())
+        out_main = io.StringIO()
+        with contextlib.redirect_stdout(out_main):
+            main(["--store", tmp, "--project", "", "--today", today.isoformat()])
+        check("main() reads an empty --project as not given",
+              "(current project: not given)" in out_main.getvalue())
+        code = None
+        with contextlib.redirect_stderr(io.StringIO()):
+            try:
+                main(["--store", "  "])
+            except SystemExit as exc:
+                code = exc.code
+        check("main() refuses an empty --store", code == 2)
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+    if os.path.exists(base):
+        fails.append(f"temporary directory left behind: {base}")
 
 
 def main(argv=None):
@@ -654,12 +899,16 @@ def main(argv=None):
     ap.add_argument("--store", default=os.path.join(
         os.path.dirname(os.path.abspath(__file__)), os.pardir, "memory", "tentative"))
     ap.add_argument("--today", type=dt.date.fromisoformat, default=dt.date.today())
+    ap.add_argument("--project", default=None)
     a = ap.parse_args(argv)
+    if not a.store.strip():
+        ap.error("--store is empty; give a directory or omit it")
     if a.selftest:
         return _selftest()
     mode = ("retrospective" if a.retrospective else "expired" if a.expired
             else "stale" if a.stale else "offer")
-    return report(os.path.normpath(a.store), a.today, mode)
+    project = (a.project or "").strip() or None
+    return report(os.path.normpath(a.store), a.today, mode, project=project)
 
 
 if __name__ == "__main__":

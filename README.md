@@ -6,6 +6,14 @@ This skill fixes that. When Claude Code discovers something non-obvious (a debug
 
 ## Installation
 
+### Prerequisites
+
+The note scanner, `scripts/tentative_scan.py`, needs Python 3.7 or later and the PyYAML package,
+installed for the interpreter that runs it (`python3 -m pip install pyyaml`, or your system's package, e.g. `python3-yaml`). The skill's
+instructions call it as `python`; on a host where only `python3` exists (stock macOS, Debian and
+Ubuntu), the agent should run `python3` instead. Without the scanner the skill still works: the
+agent judges the note store by hand, as `resources/tentative-knowledge.md` describes.
+
 ### Step 1: Clone the skill
 
 **User-level (recommended)**
@@ -85,6 +93,8 @@ chmod +x .claude/hooks/claudeception-activator.sh
 If you already have a `settings.json`, merge the `hooks` configuration into it.
 
 The hook injects a reminder on every prompt that tells Claude to evaluate whether the current task produced extractable knowledge. This achieves higher activation rates than relying on semantic description matching alone.
+
+If `Skill(claudeception)` cannot be loaded, the reminder tells Claude to say so and to use the fallbacks in `resources/tentative-knowledge.md` § Tier-3 offer wording, gates and fallbacks (record a tentative note by hand from `resources/instinct-template.yaml`; make no promotion without explicit consent; if those files cannot be read either, say so and record nothing). If you write your own trigger text instead of the hook, copy or point to those fallbacks too.
 
 ## Usage
 
