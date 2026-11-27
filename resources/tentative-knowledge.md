@@ -47,7 +47,8 @@ last to avoid premature floor-clamping that inflates the result.
 ### Eligibility
 
 All three conditions must be met:
-1. `confidence >= 0.8`
+1. `confidence >= 0.9` (raised from 0.8 on 2026-08-27, v4.3.0 — rationale and the
+   narrow-band consequence in `SKILL.md` § Promotion; not retroactive to promoted notes)
 2. `observations.length >= 2`, from **>= 2 distinct sessions or dates**
 3. the note is **not retired**: `promoted_to` is absent, null, empty, or whitespace-only (see Promotion Steps step 6)
 
@@ -95,7 +96,7 @@ note from being promoted via confirmation alone (the "fast-track loophole").
 ### Offer Cadence (Cooldown) — automatic Tier-3 offers
 
 Applies to automatic promotion offers raised outside an explicit `/claudeception` Retrospective
-(the Tier-3 moment — see SKILL.md § Integration with Workflow). A note may be offered iff
+(the Tier-3 moment defined under **Entry point** below). A note may be offered iff
 ALL of the following hold:
 
 1. it is eligible (bar + observations + un-retired, above), AND
@@ -123,15 +124,29 @@ evaluated lazily at the per-session Tier-3 moment; nothing runs on a timer.
 
 **Entry point — what "the per-session Tier-3 moment" is**: not an independent scan. The
 evaluation runs when the note store is already open — a positive Tier-2 recording, an explicit
-`/claudeception` invocation, or a command that embeds the check (e.g. a session-summary
-command). A session whose every Tier-1 self-check is negative reads no YAML and surfaces no
-offer (Tier 1's
+`/claudeception` invocation, or a command that embeds the check (e.g. a session-summary command). A
+session whose every Tier-1 self-check is negative reads no YAML and surfaces no offer (Tier 1's
 no-tool-call guarantee governs); the candidate waits for the next such moment. This is
 deliberate — lazy evaluation at zero standing cost — and yes, a positive Tier-1 about one
 pattern may surface an offer for a *different*, higher-confidence note: the store is open and
-the cadence picks the best candidate. The eligibility scan extracts fields (confidence,
-observation dates, retirement, cadence lists) via targeted greps over the YAML files — never by
-loading every note body into context; a note's full body is read only once selected.
+the cadence picks the best candidate. The eligibility scan is `scripts/tentative_scan.py`, which
+extracts the fields (confidence, observation dates, retirement, cadence lists) and prints only the
+notes that may be offered — never load every note body into context; a note's full body is read
+only once selected. The offer's wording, the gates a promotion keeps, and the fallbacks when the
+skill cannot be invoked are in the next subsection.
+
+### Tier-3 offer wording, gates and fallbacks
+
+The tiers named here: Tier 1 is the self-check at the end of a task (did it produce anything reusable?), Tier 2 is recording a tentative note when it did, and Tier 3 is the promotion offer this section words.
+
+> 「`<note>` 已达晋升条件（confidence <c>，<n> 次观察分布在 <m> 个不同 session 或日期）。要正式提炼为 skill / lesson 吗？晋升 / 跳过（14 天后自动再提）/ 拒绝（两次拒绝后不再自动提，仍可点名晋升）」
+> / "`<note>` has cleared the promotion bar (confidence \<c\>, \<n\> observations across \<m\> distinct sessions or dates). Promote it to a full skill / lesson? Promote / skip (auto re-offer after 14 days) / decline (two declines end auto-offers; explicit promotion by name still works)."
+
+Name the candidate in the line, and accept any clear refusal as a skip (跳过 / skip / 不用 / no / 算了), judged semantically rather than by keyword.
+
+**Promotion keeps every downstream gate.** It re-enters the necessity gate (`SKILL.md` § Step 6), and whatever it finally writes keeps its own review gates. Promotion to a full skill is the self-contained default. Promotion to a lesson or memory file exists only where the host setup names that file's destination, any index that points to it, and the review it needs; where none is named, offer the skill form alone (drop "/ lesson" from the offer line) rather than inventing a destination.
+
+An agent that cannot load this skill is never routed to this file, so the fallbacks in this paragraph are for the always-loaded text a host uses to trigger the skill (for example a rule file, or the reminder that `scripts/claudeception-activator.sh` prints) to copy or point to. If the skill cannot be invoked, say so with the reason. Tier 2 fallback: write the tentative YAML by hand from this skill's `resources/instinct-template.yaml` at confidence 0.4, or on a match add the observation entry and bump the existing note. Tier 3 fallback: surface the offer only (the candidate's name, a one-sentence summary, and a **Why:** line) and create nothing before an explicit 晋升. On consent, deliver the accepted form under its own gates: a skill promotion hands over or writes the drafted skill; a lesson or memory promotion, where the host setup defines one (above), writes that file and any index pointer to it under the review the host names. If even reading the note store fails, say so and present what is known from context; never mutate state merely to formulate an offer. Never silently skip: an extraction that did not happen leaves no trace, which is the whole problem this layer exists to prevent.
 
 ### Promotion Declined Twice
 
@@ -206,8 +221,11 @@ Tentative notes use `{name}.yaml` as filename (e.g., `memory/tentative/git-rebas
 project contexts (detected via `scope:` / per-observation session-context metadata within the
 single canonical dir) with average confidence >= 0.8, suggest global promotion to a
 user-level skill (installed in `~/.claude/skills/`). Design details deferred (no target version).
-(NB: v4.2.0 raised the base promotion bar to 0.8, so this aggregate criterion no longer exceeds
-the base bar — re-derive the aggregation threshold when implementing.)
+(NB: v4.2.0 raised the base promotion bar to 0.8 and v4.3.0 raised it again to 0.9, so this
+aggregate criterion now sits **below** the base bar rather than above it — a note clearing this
+0.8 average would still fail the base eligibility it was meant to supplement. The 0.8 here is
+left as written because this feature is an unimplemented proposal and not a live gate; the
+re-derivation it already owed is now owed against 0.9, and must happen before any implementation.)
 
 > **v4.x note**: with single skill-relative storage (see SKILL.md § Canonical location),
 > cross-project recurrence now accumulates as multiple observations *within one note* (each tagged

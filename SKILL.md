@@ -2,7 +2,7 @@
 name: claudeception (自动skills提取)
 description: Claudeception is a continuous learning system that extracts reusable knowledge from work sessions. Triggers on /claudeception command, "save this as a skill", "what did we learn?", or after tasks involving non-obvious debugging, workarounds, or trial-and-error discovery. Creates new Claude Code skills when valuable, reusable knowledge is identified. Also captures tentative instinct notes for emerging patterns not yet ready for full skill extraction — lightweight YAML notes with confidence scoring in memory/tentative/. (中文 - 将工作中发现的调试技巧和解决方案自动保存为可复用的 skill，同时以试探性 YAML 笔记捕获尚未成熟的 pattern)
 author: Claude Code
-version: 4.2.0
+version: 4.4.0
 allowed-tools:
   - Read
   - Write
@@ -119,50 +119,11 @@ from full skill extraction.
 3. If match found: update `confidence`, add observation entry, update `last_seen`
 4. If new: create YAML note from `resources/instinct-template.yaml` with initial confidence 0.4. If the note is bound to one project's tooling or constitution, set its optional `scope: project:<slug>` field (default is global / omit).
 5. See `resources/tentative-knowledge.md` for detailed confidence rules and edge cases
+6. Once the note is written or updated, run `python ~/.claude/skills/claudeception/scripts/tentative_scan.py` (through the session's own shell, under its own gates; `allowed-tools` names none); if it lists a note, make at most one promotion offer, for the first note it lists, as § Promotion and `resources/tentative-knowledge.md` § Offer Cadence say. If it cannot run (no shell, Python or PyYAML, or a nonzero exit), say so, judge the store by hand against those two sections, and install nothing: a run that failed is not an empty list.
 
 ### Step 3: Research Best Practices (When Appropriate)
 
-Before creating the skill, search the web for current information when:
-
-**Always search for:**
-- Technology-specific best practices (frameworks, libraries, tools)
-- Current documentation or API changes
-- Common patterns or solutions for similar problems
-- Known gotchas or pitfalls in the problem domain
-- Alternative approaches or solutions
-
-**When to search:**
-- The topic involves specific technologies, frameworks, or tools
-- You're uncertain about current best practices
-- The solution might have changed after May 2025 (knowledge cutoff)
-- There might be official documentation or community standards
-- You want to verify your understanding is current
-
-**When to skip searching:**
-- Project-specific internal patterns unique to this codebase
-- Solutions that are clearly context-specific and wouldn't be documented
-- Generic programming concepts that are stable and well-understood
-- Time-sensitive situations where the skill needs to be created immediately
-
-**Search strategy:**
-```
-1. Search for official documentation: "[technology] [feature] official docs 2026"
-2. Search for best practices: "[technology] [problem] best practices 2026"
-3. Search for common issues: "[technology] [error message] solution 2026"
-4. Review top results and incorporate relevant information
-5. Always cite sources in a "References" section of the skill
-```
-
-**Example searches:**
-- "Next.js getServerSideProps error handling best practices 2026"
-- "Claude Code skill description semantic matching 2026"
-- "React useEffect cleanup patterns official docs 2026"
-
-**Integration with skill content:**
-- Add a "References" section at the end of the skill with source URLs
-- Incorporate best practices into the "Solution" section
-- Include warnings about deprecated patterns in the "Notes" section
-- Mention official recommendations where applicable
+Before creating the skill, read `resources/research-best-practices.md` when the topic involves specific technologies, frameworks or tools, or documentation that may have changed: it says when to search the web, how, and how to cite what you find (moved there verbatim 2026-11-12).
 
 ### Step 4: Structure the Skill
 
@@ -236,7 +197,7 @@ description: |
 
 ### Step 6: Save the Skill
 
-**Necessity gate (mandatory)** — before saving this skill, put the proposal through a necessity review: **3 independent passes** of a 5-gate filter, each pass re-reading the proposal from scratch without reference to the others. The five gates: **Necessity** (is the status quo genuinely broken, or does proposing merely feel like progress — does doing nothing actually fail the need?); **Mechanism** (by what concrete mechanism does this take effect, who executes it, when does it fire, and is a soft text-reminder mechanism acceptable where a hard one is possible?); **Proportionality** (does solution complexity match problem complexity — does an 80%-effect simpler version exist?); **Counterfactual** (stripped of the momentum of already being in "how to implement X" mode, would you still recommend X?); **Reversibility / blast radius** (if this is wrong, how hard is it to undo, and is confidence calibrated to the stakes?). Then act on the aggregated verdict: converged **KEEP** → save as-is; **REFINE** → save the revised version; **RETRACT** → **suppress** the save (do not save the skill — keep as / downgrade to a tentative note, and report it); **mixed verdicts across passes** → surface every pass's verdict and gate reasoning to the user and let them decide — **never** majority-vote, because three passes aggregated by majority manufacture a false objectivity; the divergence itself is the finding. Run the gate **once**; its output is final — do not re-gate it. The Step 2.5 tentative-note path (which skips Steps 3-6) is exempt — it is below the concrete-proposal bar; its *promotion* to a full skill returns through this gate. **Outcome tag (auditability)** — when the skill is saved (KEEP/REFINE), the save confirmation to the user (the message naming the newly-saved skill) must carry a one-line `necessity gate: KEEP` / `necessity gate: REFINE` tag; a *missing* tag is the visible signal that the gate was skipped. (RETRACT already reports the kept-as-tentative outcome; mixed-verdict already surfaces the divergence report — neither needs an extra tag.)
+**Necessity gate (mandatory)** — before saving this skill, put the proposal through a necessity review: **5 passes** of a 5-gate filter, each pass given the proposal alone, without the other passes' verdicts. Where the host can run isolated reviewers (for example, subagents), run each pass in its own isolated context; that isolation is what makes the passes independent. Where it cannot, run the five passes in the current context and say so: same-context passes share the author's assumptions, so their agreement is one reviewer re-reading, not independent confirmation. The five gates: **Necessity** (is the status quo genuinely broken, or does proposing merely feel like progress — does doing nothing actually fail the need?); **Mechanism** (by what concrete mechanism does this take effect, who executes it, when does it fire, and is a soft text-reminder mechanism acceptable where a hard one is possible?); **Proportionality** (does solution complexity match problem complexity — does an 80%-effect simpler version exist?); **Counterfactual** (stripped of the momentum of already being in "how to implement X" mode, would you still recommend X?); **Reversibility / blast radius** (if this is wrong, how hard is it to undo, and is confidence calibrated to the stakes?). Then act on the aggregated verdict: converged **KEEP** → save as-is; **REFINE** → save the revised version; **RETRACT** → **suppress** the save (do not save the skill — keep as / downgrade to a tentative note, and report it); **mixed verdicts across passes** → surface every pass's verdict and gate reasoning to the user and let them decide — **never** majority-vote, because passes aggregated by majority manufacture a false objectivity; the divergence itself is the finding. Run the gate **once**; its output is final — do not re-gate it. The Step 2.5 tentative-note path (which skips Steps 3-6) is exempt — it is below the concrete-proposal bar; its *promotion* to a full skill returns through this gate. **Outcome tag (auditability)** — when the skill is saved (KEEP/REFINE), the save confirmation to the user (the message naming the newly-saved skill) must carry a one-line `necessity gate: KEEP` / `necessity gate: REFINE` tag naming how the passes ran, e.g. `necessity gate: KEEP (5 isolated passes)` or `necessity gate: KEEP (5 same-context passes)`; a *missing* tag is the visible signal that the gate was skipped. (RETRACT already reports the kept-as-tentative outcome; mixed-verdict already surfaces the divergence report — neither needs an extra tag.)
 
 Save new skills to the appropriate location:
 
@@ -253,10 +214,11 @@ When `/claudeception` is invoked at the end of a session:
 1. **Review the Session**: Analyze the conversation history for extractable knowledge
 2. **Scan Tentative Notes**: Check the canonical directory `~/.claude/skills/claudeception/memory/tentative/*.yaml` (skill-relative — see § Tentative Knowledge Management → Canonical location) for:
    - Existing notes that match observations from this session (update confidence)
-   - Notes meeting promotion threshold (confidence >= 0.8, observations >= 2 from distinct sessions or dates) — excluding retired notes (`promoted_to` carrying non-whitespace content — § Retirement) and, for automatic offers, notes inside the 14-day offer cooldown (see § Promotion)
+   - Notes meeting promotion threshold (confidence >= 0.9, observations >= 2 from distinct sessions or dates) — excluding retired notes (`promoted_to` carrying non-whitespace content — § Retirement) and, for automatic offers, notes inside the 14-day offer cooldown (see § Promotion)
    - Notes declined for promotion twice in separate sessions (skip auto-suggest; see `resources/tentative-knowledge.md` § Promotion Declined Twice)
    - Stale notes past expiry thresholds (flag for cleanup; promotion takes precedence over stale)
    - Notes carrying `scope: project:<slug>` whose slug does not match the current working-directory project: deprioritize (rank after in-scope/global notes; skip unless explicitly requested) — their triggers are project-bound and unlikely to match out-of-project work
+   - For the promotion candidates run `python ~/.claude/skills/claudeception/scripts/tentative_scan.py --retrospective` (it applies the bar and the two-decline suppression, not the cooldown), and `--stale` / `--expired` for the expiry thresholds; if it cannot run, do as Step 2.5 item 6 says.
 3. **Identify Candidates**: List potential skills (from session + promoted tentative notes)
 4. **Prioritize**: Focus on the highest-value, most reusable knowledge
 5. **Extract**: Create skills for the top candidates (typically 1-3 per session)
@@ -312,16 +274,7 @@ Before finalizing a skill, verify:
 
 ## Failure Modes
 
-- **Duplicate detection semantic gap**: Keyword-based grep search for existing skills can miss semantically similar skills using different terminology, producing fragmented or contradictory guidance across the skills directory. *Mitigation*: Search by topic area and description, not just filename keywords; review `ls ~/.claude/skills/` listing before creating.
-- **Stale skill without expiry signal**: Skills capture point-in-time knowledge with a `date` field but no staleness detection. Framework or tool updates silently invalidate skill content. *Mitigation*: Include version-specific markers in generated skills; flag skills older than 90 days for review.
-- **Over-extraction dilution**: Subjective trigger thresholds (e.g., ">10 minutes of investigation") can produce marginal skills that clutter the directory and increase per-session context overhead without proportional value. *Mitigation*: Apply quality gates strictly; prefer updating existing skills over creating new ones; consolidate related micro-skills.
-- **Template compliance erosion**: Quality gates are a checklist but not programmatically enforced. Under context pressure or time constraints, extractions may skip required sections (Design Rules, Failure Modes), producing structurally incomplete skills. *Mitigation*: Verify all required sections exist before writing the file; treat a missing section as a blocking error, not a warning.
-- **Web research false authority**: Pre-creation web search may return outdated or incorrect information that gets codified as authoritative skill content, especially for rapidly evolving tools and frameworks. *Mitigation*: Note research date in the skill; cross-reference multiple sources; flag web-sourced claims with "verify before relying."
-- **Sensitive information leakage**: Automated extraction during debugging sessions involving auth tokens, API keys, or internal endpoints can inadvertently capture sensitive data into skill files stored in version-controlled directories. *Mitigation*: Scan extracted content for credential patterns (API keys, tokens, passwords) before writing; never include actual secret values in examples.
-- **Tentative knowledge confidence inflation**: Repeated observations in the same context accumulate +0.15 confidence each, potentially pushing a note past the 0.8 promotion threshold without genuine cross-context validation. The "distinct sessions" guard in the promotion rule (>=2 observations from >=2 distinct sessions or dates) can be circumvented if session boundaries are ambiguous or if a single problem recurs across nominally different sessions without truly different contexts. *Mitigation*: Weigh cross-context observations (+0.20) more heavily in promotion decisions; during Retrospective Mode promotion review, verify that the distinct sessions involved genuinely different problem contexts, not just different calendar dates for the same task.
-- **Update-vs-create misclassification**: Even when Step 1 search correctly identifies related existing skills, the decision table (create new / update existing / add variant / mark deprecated) relies on subjective judgment about "same trigger, different root cause" vs "partial overlap." Incorrect classification produces either fragmented duplicate skills that confuse semantic matching, or inappropriate merging that dilutes the specificity of the original skill. *Mitigation*: When the decision is ambiguous between "create new" and "update existing," default to updating with a new Variant subsection (reversible); require explicit justification in the skill's Notes section when creating a new skill in a domain where related skills already exist.
-- **Under-extraction from trigger bypass**: The Self-Check prompts and Automatic Trigger Conditions are soft heuristics with no enforcement mechanism. Under context pressure, rapid task switching, or when the agent is focused on delivering user-facing results, the self-check is silently skipped, causing valuable extractable knowledge to be lost. This is the inverse of over-extraction dilution. *Mitigation*: Retrospective Mode (/claudeception at session end) serves as a catch-all safety net; encourage users to invoke it at the end of substantive debugging or investigation sessions.
-- **Tool unavailability silent degradation**: Steps assume all allowed-tools are available. If WebSearch/WebFetch are denied or unavailable, Step 3 (Research) fails silently; if Write fails on `memory/tentative/`, Step 2.5 tentative notes cannot be persisted. *Mitigation*: If WebSearch/WebFetch unavailable, skip Step 3 and note "web research skipped — verify post-2025 accuracy manually" in the skill's Notes section. If Write fails for tentative notes, report the note content to the user for manual saving instead of silently dropping it.
+Read `resources/failure-modes.md` when changing this skill, or when an extraction looks duplicated, stale, over- or under-extracted, inflated in confidence, or unable to research or persist: it lists this skill's known failure modes and their mitigations (moved there 2026-11-12, verbatim except for the updated promotion bar).
 
 ## Skill Lifecycle
 
@@ -369,9 +322,19 @@ Confidence is clamped to [0.1, 0.95] after each adjustment.
 ### Promotion
 
 A tentative note is eligible for promotion when **all three** conditions are met:
-- `confidence >= 0.8`
+- `confidence >= 0.9`
 - `observations >= 2` from **>= 2 distinct sessions or dates**
 - the note is **not retired**: `promoted_to` is absent, null, empty, or whitespace-only (see § Retirement below)
+
+The bar was raised from 0.8 to 0.9 on 2026-08-27 (v4.3.0). Two consequences a
+reader will otherwise re-derive. **The band is narrow by construction**: confidence clamps at 0.95
+and the deltas are +0.15/+0.20, so the ordinary accumulation paths step 0.70 → 0.85 → 0.95 and
+0.60 → 0.80 → 0.95 — nothing lands in [0.90, 0.94] except `0.70 + 0.20`. A 0.9 bar therefore
+behaves close to a 0.95 one, costing roughly one further observation than 0.8 did; that is the
+intended tightening, not a defect to "fix" by moving the clamp. **The raise is not retroactive**:
+notes already promoted keep their promotion and are not re-audited — retirement (`promoted_to`)
+already excludes them from every eligibility pass. Un-promoted notes sitting in [0.8, 0.9) simply
+fall below the bar and resume accumulating.
 
 Scan scope is the non-recursive glob `memory/tentative/*.yaml`; the `_trash/` subdirectory is
 never scanned (see § Retirement).
@@ -427,95 +390,7 @@ promotion protocol, expiry details, deduplication strategy, and cross-project ag
 
 ## Example: Complete Extraction Flow
 
-**Scenario**: While debugging a Next.js app, you discover that `getServerSideProps` errors
-aren't showing in the browser console because they're server-side, and the actual error is
-in the terminal.
-
-**Step 1 - Check for Existing Skills**: No matching skills found.
-
-**Step 2 - Identify the Knowledge**:
-- Problem: Server-side errors don't appear in browser console
-- Non-obvious aspect: Expected behavior for server-side code in Next.js
-- Trigger: Generic error page with empty browser console
-
-**Step 3 - Research Best Practices**:
-Search: "Next.js getServerSideProps error handling best practices 2026"
-- Found official docs on error handling
-- Discovered recommended patterns for try-catch in data fetching
-- Learned about error boundaries for server components
-
-**Steps 4-6 - Structure and Save**:
-
-**Extraction**:
-
-```markdown
----
-name: nextjs-server-side-error-debugging
-description: |
-  Debug getServerSideProps and getStaticProps errors in Next.js. Use when: 
-  (1) Page shows generic error but browser console is empty, (2) API routes 
-  return 500 with no details, (3) Server-side code fails silently. Check 
-  terminal/server logs instead of browser for actual error messages.
-author: Claude Code
-version: 1.0.0
-date: 2024-01-15
----
-
-# Next.js Server-Side Error Debugging
-
-## Problem
-Server-side errors in Next.js don't appear in the browser console, making 
-debugging frustrating when you're looking in the wrong place.
-
-## Context / Trigger Conditions
-- Page displays "Internal Server Error" or custom error page
-- Browser console shows no errors
-- Using getServerSideProps, getStaticProps, or API routes
-- Error only occurs on navigation/refresh, not on client-side transitions
-
-## Solution
-1. Check the terminal where `npm run dev` is running—errors appear there
-2. For production, check server logs (Vercel dashboard, CloudWatch, etc.)
-3. Add try-catch with console.error in server-side functions for clarity
-4. Use Next.js error handling: return `{ notFound: true }` or `{ redirect: {...} }` 
-   instead of throwing
-
-## Design Rules
-- Always check terminal/server logs before browser console for SSR errors — this
-  is the core diagnostic principle; looking in the browser first wastes debugging time
-- Prefer structured error responses (`{ notFound: true }`, `{ redirect: {...} }`)
-  over throwing — they produce actionable error states instead of generic error pages
-
-## Failure Modes
-- **Custom error boundaries masking errors**: If `_error.tsx` (or `_error.js`)
-  swallows errors without logging, the terminal may also appear clean → inspect
-  error boundary code for silent catches
-- **Containerized/serverless deployments**: Server logs may route to container stdout
-  rather than a visible terminal → check `docker logs`, provider dashboards (Vercel
-  Functions, CloudWatch), or structured logging services
-
-## Verification
-After checking terminal, you should see the actual stack trace with file 
-and line numbers.
-
-## Example
-User reports "Internal Server Error" on /dashboard. Browser console: empty.
-Terminal shows: `TypeError: Cannot read property 'id' of undefined` at 
-`pages/dashboard.tsx:15`. Root cause: database query returned null.
-
-## Notes
-- This applies to all server-side code in Next.js, not just data fetching
-- In development, Next.js sometimes shows a modal with partial error info
-- The `next.config.js` option `reactStrictMode` can cause double-execution
-  that makes debugging confusing
-
-## References
-- [Next.js Data Fetching: getServerSideProps](https://nextjs.org/docs/pages/building-your-application/data-fetching/get-server-side-props)
-- [Next.js Error Handling](https://nextjs.org/docs/pages/building-your-application/routing/error-handling)
-```
-
-> **Tentative path**: If Step 2.5 routes to tentative, skip Steps 3-6 and create a YAML note per
-> `resources/instinct-template.yaml` with initial confidence 0.4. See Step 2.5 for the full flow.
+Read `resources/example-extraction-flow.md` for a worked example of Steps 1 to 6 (a Next.js server-side error) when the shape of a full extraction is unclear (moved there verbatim 2026-11-12).
 
 ## Integration with Workflow
 
