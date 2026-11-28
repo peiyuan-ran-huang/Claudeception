@@ -86,8 +86,12 @@ note from being promoted via confirmation alone (the "fast-track loophole").
    free-form pointer to the durable home: skill name, memory-file path, or path#anchor; tested
    as a string with non-whitespace content after trimming), `promoted_on` (ISO date), and
    optionally `status: promoted`. Write `promoted_to` only after verifying the durable artifact
-   actually landed (the file exists / the pointer resolves — a retired note pointing at nothing
-   suppresses the pattern permanently); if a promotion half-completes, leave the note un-retired
+   actually landed, by reading it back from the destination `promoted_to` will name and
+   checking that each approved change took effect there: additions and replacements present,
+   removals gone (a file that exists or a pointer that resolves is not enough: a failed update
+   to an existing skill can leave the old file in place, where both still pass; a retired
+   note pointing at nothing, or at content that never landed, suppresses the pattern
+   permanently); if a promotion half-completes, leave the note un-retired
    and report the partial state. Do
    **not** delete or move the file — pre-v4.2.0 practice deleted it or moved it to `_trash/`,
    which broke dedup-by-filename (a recurrence re-created the pattern at 0.4). A retired note
